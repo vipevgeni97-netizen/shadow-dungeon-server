@@ -11,15 +11,48 @@ const parties = {}; // Хранилище групп
 io.on('connection', (socket) => {
     console.log('Игрок подключился:', socket.id);
 
+    // ⚡ 0. Восстановление сессии по charId (при переподключении)
+    socket.on('reconnect_player', (data) => {
+        socket.data.charId = data.charId;
+        socket.data.name = data.name;
+        console.log(`[Реконнект] Игрок ${data.name} (${data.charId}) привязан к сокету ${socket.id}`);
+
+        // Ищем, в какой группе состоит этот игрок
+        for (const partyId in parties) {
+            const party = parties[partyId];
+            const member = party.members.find(m => m.id === data.charId);
+            if (member) {
+                member.socketId = socket.id; // Обновляем сокет
+                console.log(`[Реконнект] Игрок ${data.name} найден в группе ${partyId}. Сокет обновлен.`);
+                
+                // Отправляем ему актуальное состояние группы
+                socket.emit('party_updated', party);
+                
+                // И уведомляем остальных (вдруг лидер переподключился)
+                party.members.forEach(m => {
+                    const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === m.id);
+                    if (targetSocket) {
+                        io.to(targetSocket.id).emit('party_updated', party);
+                    }
+                });
+                break;
+            }
+        }
+    });
+
     // 1. Создание группы
     socket.on('create_party', (data) => {
+        socket.data.charId = data.charId; // Запоминаем ID на сокете
+        socket.data.name = data.name;
+
         const partyId = Math.random().toString(36).substring(2, 8).toUpperCase();
         parties[partyId] = {
             id: partyId,
-            leaderId: data.name,
+            leaderId: data.charId, // ⚡ Лидер теперь по charId
             leaderName: data.name,
             members: [{ 
-                id: socket.id, 
+                id: data.charId, // ⚡ Уникальный ID персонажа
+                socketId: socket.id, // Текущий сокет
                 name: data.name, 
                 hp: data.hp, 
                 maxHp: data.maxHp,
@@ -33,7 +66,7 @@ io.on('connection', (socket) => {
         };
         socket.join(partyId);
         socket.emit('party_created', parties[partyId]);
-        console.log(`[Создание] ${partyId} создана игроком ${data.name} (сокет: ${socket.id})`);
+        console.log(`[Создание] ${partyId} создана игроком ${data.name} (charId: ${data.charId})`);
     });
 
     // 2. Получение списка групп
@@ -44,14 +77,19 @@ io.on('connection', (socket) => {
 
     // 3. Вход в группу
     socket.on('join_party', (data) => {
+        socket.data.charId = data.charId;
+        socket.data.name = data.name;
+
         const party = parties[data.partyId];
         if (party && party.status === 'waiting' && party.members.length < 5) {
-            if (party.members.some(m => m.id === socket.id)) {
+            // Проверка на дубликат по charId
+            if (party.members.some(m => m.id === data.charId)) {
                 return socket.emit('error_msg', 'Вы уже в этой группе!');
             }
             
             party.members.push({ 
-                id: socket.id, 
+                id: data.charId, // ⚡ charId
+                socketId: socket.id, // ⚡ актуальный сокет
                 name: data.name, 
                 hp: data.hp, 
                 maxHp: data.maxHp,
@@ -59,13 +97,20 @@ io.on('connection', (socket) => {
                 cls: data.cls,   
                 race: data.race  
             });
+            socket.join(data.partyId);
             
             console.log(`[Вход] Игрок ${data.name} вошел в ${data.partyId}. Теперь участников: ${party.members.length}`);
 
-            // ⚡ ЖЕСТКАЯ РАССЫЛКА ВСЕМ УЧАСТНИКАМ ПО ИХ ID (игнорируя комнаты)
+            // ⚡ РАССЫЛКА ВСЕМ УЧАСТНИКАМ ПО ИХ АКТУАЛЬНЫМ СОКЕТАМ
             party.members.forEach(member => {
-                console.log(`[Вход] Отправляем party_updated игроку ${member.name} (${member.id})`);
-                io.to(member.id).emit('party_updated', party);
+                // Ищем актуальный сокет для каждого участника (по charId)
+                const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
+                if (targetSocket) {
+                    console.log(`[Вход] Отправляем party_updated игроку ${member.name} (${member.id})`);
+                    io.to(targetSocket.id).emit('party_updated', party);
+                } else {
+                    console.log(`[Вход] ВНИМАНИЕ: Сокет для ${member.name} (${member.id}) не найден!`);
+                }
             });
 
             socket.emit('join_success', party);
@@ -88,13 +133,16 @@ io.on('connection', (socket) => {
             { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
         ];
         
-        // Жесткая рассылка всем участникам по их ID
+        // Жесткая рассылка всем участникам по их актуальным сокетам
         party.members.forEach(member => {
-            console.log(`[Бой] Отправляем dungeon_started игроку ${member.name} (${member.id})`);
-            io.to(member.id).emit('dungeon_started', { 
-                enemies: party.enemies, 
-                dungeonId: party.dungeonId 
-            });
+            const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
+            if (targetSocket) {
+                console.log(`[Бой] Отправляем dungeon_started игроку ${member.name} (${member.id})`);
+                io.to(targetSocket.id).emit('dungeon_started', { 
+                    enemies: party.enemies, 
+                    dungeonId: party.dungeonId 
+                });
+            }
         });
     });
 
@@ -106,11 +154,17 @@ io.on('connection', (socket) => {
             if (enemy && enemy.hp > 0) {
                 enemy.hp -= data.dmg; 
                 if (enemy.hp < 0) enemy.hp = 0;
-                io.to(data.partyId).emit('enemy_damaged', { 
-                    enemyId: data.enemyId, 
-                    newHp: enemy.hp, 
-                    attacker: data.name, 
-                    dmg: data.dmg 
+                // Рассылаем всем в группе
+                party.members.forEach(member => {
+                    const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
+                    if (targetSocket) {
+                        io.to(targetSocket.id).emit('enemy_damaged', { 
+                            enemyId: data.enemyId, 
+                            newHp: enemy.hp, 
+                            attacker: data.name, 
+                            dmg: data.dmg 
+                        });
+                    }
                 });
             }
         }
@@ -124,10 +178,10 @@ io.on('connection', (socket) => {
             return;
         }
 
-        const me = party.members.find(m => m.id === socket.id);
-        const wasLeader = me && party.leaderId === me.name;
+        const me = party.members.find(m => m.id === socket.data.charId);
+        const wasLeader = me && party.leaderId === me.id;
 
-        party.members = party.members.filter(m => m.id !== socket.id);
+        party.members = party.members.filter(m => m.id !== socket.data.charId);
         socket.leave(partyId);
 
         if (party.members.length === 0) {
@@ -135,12 +189,15 @@ io.on('connection', (socket) => {
             console.log(`[Выход] Группа ${partyId} удалена`);
         } else {
             if (wasLeader) {
-                party.leaderId = party.members[0].name;
+                party.leaderId = party.members[0].id;
                 party.leaderName = party.members[0].name;
             }
-            // ⚡ ЖЕСТКАЯ РАССЫЛКА ОСТАВШИМСЯ
+            // Рассылаем оставшимся
             party.members.forEach(member => {
-                io.to(member.id).emit('party_updated', party);
+                const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
+                if (targetSocket) {
+                    io.to(targetSocket.id).emit('party_updated', party);
+                }
             });
         }
         socket.emit('left_success');
@@ -151,25 +208,26 @@ io.on('connection', (socket) => {
     socket.on('disconnect', () => {
         for (const partyId in parties) {
             const party = parties[partyId];
-            const me = party.members.find(m => m.id === socket.id);
+            const me = party.members.find(m => m.id === socket.data.charId);
             if (!me) continue;
 
-            const wasLeader = party.leaderId === me.name;
-            party.members = party.members.filter(m => m.id !== socket.id);
+            const wasLeader = party.leaderId === me.id;
+            party.members = party.members.filter(m => m.id !== socket.data.charId);
 
-            // Если группа пустая — удаляем
             if (party.members.length === 0) {
                 delete parties[partyId];
                 console.log(`[Выход] Группа ${partyId} удалена (пуста)`);
             } else {
-                // Если кто-то остался — не удаляем, просто назначаем нового лидера
                 if (wasLeader) {
-                    party.leaderId = party.members[0].name;
+                    party.leaderId = party.members[0].id;
                     party.leaderName = party.members[0].name;
                 }
-                // ⚡ ЖЕСТКАЯ РАССЫЛКА ОСТАВШИМСЯ
+                // Рассылаем оставшимся
                 party.members.forEach(member => {
-                    io.to(member.id).emit('party_updated', party);
+                    const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
+                    if (targetSocket) {
+                        io.to(targetSocket.id).emit('party_updated', party);
+                    }
                 });
                 console.log(`[Выход] Игрок ${me.name} отключился, но группа ${partyId} осталась. Осталось: ${party.members.length}`);
             }

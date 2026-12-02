@@ -146,7 +146,8 @@ socket.on('disconnect', () => {
                 party.leaderId = party.members[0].name;
                 party.leaderName = party.members[0].name;
             }
-            io.to(partyId).emit('party_updated', party);
+          
+io.to(partyId).emit('party_updated', party);
         }
     }
 });

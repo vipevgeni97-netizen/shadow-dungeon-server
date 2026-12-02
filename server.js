@@ -61,10 +61,10 @@ io.on('connection', (socket) => {
             });
             socket.join(data.partyId);
             
-            // ⚡ ШЛЕМ ВСЕМ В КОМНАТЕ
+            // Отправляем обновление всем в комнате
             io.to(data.partyId).emit('party_updated', party); 
             
-            // ⚡ ЖЕСТКО ШЛЕМ ЛИДЕРУ ЛИЧНО В ЕГО СОКЕТ (на случай потери)
+            // Жестко отправляем лидеру лично (на случай потери)
             const leaderMember = party.members.find(m => m.name === party.leaderId);
             if (leaderMember) {
                 io.to(leaderMember.id).emit('party_updated', party);
@@ -77,39 +77,30 @@ io.on('connection', (socket) => {
         }
     });
 
-    // 4. Начало боя
-socket.on('start_dungeon', (partyId) => {
-    // ⚡ ВЕРНУЛИ ЛОГ ДЛЯ ОТЛАДКИ
-    console.log(`[Бой] Запрос на старт от ${socket.id} для группы ${partyId}`);
-    
-    const party = parties[partyId];
-    if (!party) {
-        console.log(`[Бой] ОШИБКА: Группа ${partyId} не найдена!`);
-        return;
-    }
+    // 4. Начало боя (БЕЗ ПРОВЕРКИ НА ЛИДЕРА)
+    socket.on('start_dungeon', (partyId) => {
+        console.log(`[Бой] Запрос на старт для группы ${partyId}`);
+        const party = parties[partyId];
+        if (!party) {
+            console.log(`[Бой] ОШИБКА: Группа ${partyId} не найдена!`);
+            return;
+        }
 
-    const me = party.members.find(m => m.id === socket.id);
-    
-    // ⚡ Проверка: начинает только лидер
-    if (!me || party.leaderId !== me.name) {
-        console.log(`[Бой] ОТКАЗ: Игрок ${me ? me.name : '?'} не является лидером. Лидер: ${party.leaderId}`);
-        return socket.emit('error_msg', 'Только лидер может начать!');
-    }
-
-    console.log(`[Бой] УСПЕХ: Лидер ${me.name} начинает бой.`);
-    party.status = 'in_progress';
-    party.enemies = [
-        { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
-    ];
-    
-    party.members.forEach(member => {
-        console.log(`[Бой] Отправляем dungeon_started игроку ${member.name} (${member.id})`);
-        io.to(member.id).emit('dungeon_started', { 
-            enemies: party.enemies, 
-            dungeonId: party.dungeonId 
+        party.status = 'in_progress';
+        party.enemies = [
+            { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
+        ];
+        
+        // Жесткая рассылка всем участникам по их ID
+        party.members.forEach(member => {
+            console.log(`[Бой] Отправляем dungeon_started игроку ${member.name} (${member.id})`);
+            io.to(member.id).emit('dungeon_started', { 
+                enemies: party.enemies, 
+                dungeonId: party.dungeonId 
+            });
         });
     });
-});
+
     // 5. Атака
     socket.on('attack', (data) => {
         const party = parties[data.partyId];
@@ -119,7 +110,10 @@ socket.on('start_dungeon', (partyId) => {
                 enemy.hp -= data.dmg; 
                 if (enemy.hp < 0) enemy.hp = 0;
                 io.to(data.partyId).emit('enemy_damaged', { 
-                    enemyId: data.enemyId, newHp: enemy.hp, attacker: data.name, dmg: data.dmg 
+                    enemyId: data.enemyId, 
+                    newHp: enemy.hp, 
+                    attacker: data.name, 
+                    dmg: data.dmg 
                 });
             }
         }
@@ -128,7 +122,10 @@ socket.on('start_dungeon', (partyId) => {
     // 6. Выход из группы
     socket.on('leave_party', (partyId) => {
         const party = parties[partyId];
-        if (!party) { socket.emit('left_success'); return; }
+        if (!party) {
+            socket.emit('left_success');
+            return;
+        }
 
         const me = party.members.find(m => m.id === socket.id);
         const wasLeader = me && party.leaderId === me.name;
@@ -138,6 +135,7 @@ socket.on('start_dungeon', (partyId) => {
 
         if (party.members.length === 0) {
             delete parties[partyId];
+            console.log(`[Выход] Группа ${partyId} удалена`);
         } else {
             if (wasLeader) {
                 party.leaderId = party.members[0].name;
@@ -145,13 +143,13 @@ socket.on('start_dungeon', (partyId) => {
             }
             io.to(partyId).emit('party_updated', party);
             
-            // ⚡ ЖЕСТКО ШЛЕМ ЛИДЕРУ ПРИ ВЫХОДЕ
             const leaderMember = party.members.find(m => m.name === party.leaderId);
             if (leaderMember) {
                 io.to(leaderMember.id).emit('party_updated', party);
             }
         }
         socket.emit('left_success');
+        console.log(`[Выход] Игрок ${me ? me.name : '?'} покинул ${partyId}`);
     });
 
     // 7. Отключение
@@ -173,7 +171,6 @@ socket.on('start_dungeon', (partyId) => {
                 }
                 io.to(partyId).emit('party_updated', party);
                 
-                // ⚡ ЖЕСТКО ШЛЕМ ЛИДЕРУ ПРИ ОТКЛЮЧЕНИИ КОГО-ТО
                 const leaderMember = party.members.find(m => m.name === party.leaderId);
                 if (leaderMember) {
                     io.to(leaderMember.id).emit('party_updated', party);

@@ -150,7 +150,7 @@ socket.on('disconnect', () => {
         }
     }
 });
-
-git add server.js
-git commit -m "Добавил запуск сервера (server.listen)"
-git push origin main
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => {
+    console.log(`Сервер запущен на порту ${PORT}`);
+});

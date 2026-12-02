@@ -87,7 +87,6 @@ socket.on('start_dungeon', (partyId) => {
     if (!me || party.leaderId !== me.name) {
         return socket.emit('error_msg', 'Только лидер может начать!');
     }
-
     party.status = 'in_progress';
     party.enemies = [{ id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }];
     

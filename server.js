@@ -120,31 +120,33 @@ io.on('connection', (socket) => {
     });
 
     // 4. Начало боя
-    socket.on('start_dungeon', (partyId) => {
-        console.log(`[Бой] Запрос на старт для группы ${partyId}`);
-        const party = parties[partyId];
-        if (!party) {
-            console.log(`[Бой] ОШИБКА: Группа ${partyId} не найдена!`);
-            return;
-        }
+socket.on('start_dungeon', (partyId) => {
+    console.log(`[Бой] Запрос на старт для группы ${partyId}`);
+    const party = parties[partyId];
+    if (!party) {
+        console.log(`[Бой] ОШИБКА: Группа ${partyId} не найдена!`);
+        return;
+    }
 
-        party.status = 'in_progress';
-        party.enemies = [
-            { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
-        ];
-        
-        // Жесткая рассылка всем участникам по их актуальным сокетам
-        party.members.forEach(member => {
-            const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
-            if (targetSocket) {
-                console.log(`[Бой] Отправляем dungeon_started игроку ${member.name} (${member.id})`);
-                io.to(targetSocket.id).emit('dungeon_started', { 
-                    enemies: party.enemies, 
-                    dungeonId: party.dungeonId 
-                });
-            }
-        });
+    party.status = 'in_progress';
+    party.enemies = [
+        { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
+    ];
+    
+    // ⚡ РАССЫЛАЕМ ВСЕМ ПО ИХ АКТУАЛЬНЫМ СОКЕТАМ, НАЙДЕННЫМ ПО charId
+    party.members.forEach(member => {
+        const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
+        if (targetSocket) {
+            console.log(`[Бой] Отправляем dungeon_started игроку ${member.name} (${member.id})`);
+            io.to(targetSocket.id).emit('dungeon_started', { 
+                enemies: party.enemies, 
+                dungeonId: party.dungeonId 
+            });
+        } else {
+            console.log(`[Бой] ВНИМАНИЕ: Сокет для ${member.name} (${member.id}) не найден!`);
+        }
     });
+});
 
     // 5. Атака
     socket.on('attack', (data) => {

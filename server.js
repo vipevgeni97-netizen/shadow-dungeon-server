@@ -10,7 +10,6 @@ const parties = {}; // Хранилище групп в памяти серве�
 
 io.on('connection', (socket) => {
     console.log('Игрок подключился:', socket.id);
-
     // 1. Получить список открытых групп (для автоподбора)
     socket.on('get_parties', () => {
         const openParties = Object.values(parties).filter(p => p.status === 'waiting' && p.members.length < 5);

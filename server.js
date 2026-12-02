@@ -114,7 +114,7 @@ io.on('connection', (socket) => {
             } else {
                 if (parties[partyId].leaderId === socket.id) {
                     // Если вышел лидер, назначаем нового
-                    parties[partyId].leaderId = parties[partyId].members[0].id;
+                    parties[partyId].leaderId = parties[partyId].members[0].name;
                     parties[partyId].leaderName = parties[partyId].members[0].name;
                 }
                 io.to(partyId).emit('party_updated', parties[partyId]);

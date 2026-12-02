@@ -79,14 +79,25 @@ io.on('connection', (socket) => {
 
     // 4. Начало боя
 socket.on('start_dungeon', (partyId) => {
-    console.log(`[Бой] Запрос на старт от ${socket.id} для группы ${partyId}`);
     const party = parties[partyId];
     if (!party) return;
 
+    const me = party.members.find(m => m.id === socket.id);
+    // ⚡ Проверка: начинает только лидер
+    if (!me || party.leaderId !== me.name) {
+        return socket.emit('error_msg', 'Только лидер может начать!');
+    }
+
     party.status = 'in_progress';
-    party.enemies = [
-        { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
-    ];
+    party.enemies = [{ id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }];
+    
+    party.members.forEach(member => {
+        io.to(member.id).emit('dungeon_started', { 
+            enemies: party.enemies, 
+            dungeonId: party.dungeonId 
+        });
+    });
+});
     
     // ⚡ ЖЕСТКАЯ РАССЫЛКА ВСЕМ УЧАСТНИКАМ ГРУППЫ ПО ИХ ID
     party.members.forEach(member => {

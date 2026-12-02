@@ -78,14 +78,25 @@ io.on('connection', (socket) => {
     });
 
     // 4. Начало боя
-    socket.on('start_dungeon', (partyId) => {
-        const party = parties[partyId];
-        if (!party) return;
-        party.status = 'in_progress';
-        party.enemies = [{ id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }];
-        io.to(partyId).emit('dungeon_started', { enemies: party.enemies, dungeonId: party.dungeonId });
-    });
+socket.on('start_dungeon', (partyId) => {
+    console.log(`[Бой] Запрос на старт от ${socket.id} для группы ${partyId}`);
+    const party = parties[partyId];
+    if (!party) return;
 
+    party.status = 'in_progress';
+    party.enemies = [
+        { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
+    ];
+    
+    // ⚡ ЖЕСТКАЯ РАССЫЛКА ВСЕМ УЧАСТНИКАМ ГРУППЫ ПО ИХ ID
+    party.members.forEach(member => {
+        io.to(member.id).emit('dungeon_started', { 
+            enemies: party.enemies, 
+            dungeonId: party.dungeonId 
+        });
+        console.log(`[Бой] Данные отправлены игроку ${member.name} (${member.id})`);
+    });
+});
     // 5. Атака
     socket.on('attack', (data) => {
         const party = parties[data.partyId];

@@ -150,3 +150,7 @@ socket.on('disconnect', () => {
         }
     }
 });
+
+git add server.js
+git commit -m "Добавил запуск сервера (server.listen)"
+git push origin main

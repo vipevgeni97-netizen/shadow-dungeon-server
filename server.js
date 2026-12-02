@@ -152,32 +152,35 @@ io.on('connection', (socket) => {
         console.log(`[Выход] Игрок ${me ? me.name : '?'} покинул ${partyId}`);
     });
 
-    // 7. Отключение
-    socket.on('disconnect', () => {
-        for (const partyId in parties) {
-            const party = parties[partyId];
-            const me = party.members.find(m => m.id === socket.id);
-            if (!me) continue;
+  // 7. Отключение
+socket.on('disconnect', () => {
+    for (const partyId in parties) {
+        const party = parties[partyId];
+        const me = party.members.find(m => m.id === socket.id);
+        if (!me) continue;
 
-            const wasLeader = party.leaderId === me.name;
-            party.members = party.members.filter(m => m.id !== socket.id);
+        const wasLeader = party.leaderId === me.name;
+        party.members = party.members.filter(m => m.id !== socket.id);
 
-            if (party.members.length === 0) {
-                delete parties[partyId];
-            } else {
-                if (wasLeader) {
-                    party.leaderId = party.members[0].name;
-                    party.leaderName = party.members[0].name;
-                }
-                io.to(partyId).emit('party_updated', party);
-                
-                const leaderMember = party.members.find(m => m.name === party.leaderId);
-                if (leaderMember) {
-                    io.to(leaderMember.id).emit('party_updated', party);
-                }
+        // Если группа пустая — удаляем
+        if (party.members.length === 0) {
+            delete parties[partyId];
+            console.log(`[Выход] Группа ${partyId} удалена (пуста)`);
+        } else {
+            // Если кто-то остался — не удаляем, просто назначаем нового лидера
+            if (wasLeader) {
+                party.leaderId = party.members[0].name;
+                party.leaderName = party.members[0].name;
             }
+            io.to(partyId).emit('party_updated', party);
+            
+            const leaderMember = party.members.find(m => m.name === party.leaderId);
+            if (leaderMember) {
+                io.to(leaderMember.id).emit('party_updated', party);
+            }
+            console.log(`[Выход] Игрок ${me.name} отключился, но группа ${partyId} осталась. Осталось: ${party.members.length}`);
         }
-    });
+    }
 });
 
 const PORT = process.env.PORT || 3000;

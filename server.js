@@ -6,152 +6,126 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
 
-const parties = {}; // Хранилище групп в памяти сервера
+const parties = {}; // Хранилище групп в памяти (сбрасывается при перезапуске сервера)
 
 io.on('connection', (socket) => {
     console.log('Игрок подключился:', socket.id);
 
-    // 1. Создание группы
+    // 1. Получить список открытых групп
+    socket.on('get_parties', () => {
+        const openParties = Object.values(parties).filter(p => p.status === 'waiting' && p.members.length < 5);
+        socket.emit('parties_list', openParties);
+    });
+
+    // 2. Создание группы
     socket.on('create_party', (data) => {
         const partyId = Math.random().toString(36).substring(2, 8).toUpperCase();
         parties[partyId] = {
-            leader: socket.id,
-            members: [{ id: socket.id, name: data.name, lvl: data.lvl, cls: data.cls, hp: 1000, hpMax: 1000 }],
+            id: partyId,
+            leaderId: socket.id,
+            leaderName: data.name,
+            members: [{ id: socket.id, name: data.name, hp: data.hp, maxHp: data.maxHp }],
             status: 'waiting',
             dungeonId: data.dungeonId,
-            difficulty: data.difficulty
+            difficulty: data.difficulty || 'bronze'
         };
         socket.join(partyId);
-        socket.emit('party_created', { partyId, party: parties[partyId] });
+        socket.emit('party_created', parties[partyId]);
         console.log(`Группа ${partyId} создана игроком ${data.name}`);
     });
 
-    // 2. Вход в группу
+    // 3. Вход в группу по ID
     socket.on('join_party', (data) => {
         const party = parties[data.partyId];
         if (party && party.status === 'waiting' && party.members.length < 5) {
-            party.members.push({ 
-                id: socket.id, 
-                name: data.name, 
-                lvl: data.lvl, 
-                cls: data.cls, 
-                hp: 1000, 
-                hpMax: 1000 
-            });
+            // Проверка на дубликат
+            if (party.members.some(m => m.id === socket.id)) {
+                return socket.emit('error_msg', 'Вы уже в этой группе!');
+            }
+            
+            party.members.push({ id: socket.id, name: data.name, hp: data.hp, maxHp: data.maxHp });
             socket.join(data.partyId);
-            io.to(data.partyId).emit('party_updated', party);
-            socket.emit('join_success', { partyId: data.partyId, party });
-            console.log(`Игрок ${data.name} вступил в группу ${data.partyId}`);
+            
+            io.to(data.partyId).emit('party_updated', party); // Обновляем у всех
+            socket.emit('join_success', party);
+            console.log(`Игрок ${data.name} вошел в группу ${data.partyId}`);
         } else {
             socket.emit('error_msg', 'Группа не найдена или уже началась.');
         }
     });
 
-    // 3. Поиск случайной группы
-    socket.on('find_party', (data) => {
-        let foundId = null;
-        for (let id in parties) {
-            if (parties[id].status === 'waiting' && parties[id].members.length < 5 && id !== data.myPartyId) {
-                foundId = id;
-                break;
-            }
-        }
-        if (foundId) {
-            socket.emit('party_found', { partyId: foundId });
-        } else {
-            socket.emit('error_msg', 'Свободных групп не найдено.');
-        }
-    });
-
-    // 4. Начало боя (только для лидера)
+    // 4. Начало боя
     socket.on('start_dungeon', (partyId) => {
         const party = parties[partyId];
-        if (party && party.leader === socket.id) {
+        if (party && party.leaderId === socket.id) {
             party.status = 'in_progress';
-            // Генерируем врагов на сервере
             party.enemies = [
-                { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50, icon: '🧟', lvl: 1 },
-                { id: 1, name: 'Скелет', hp: 800, maxHp: 800, atk: 40, icon: '💀', lvl: 1 }
-            ];
-            io.to(partyId).emit('dungeon_started', { 
-                enemies: party.enemies,
-                partyMembers: party.members
-            });
+                { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
+            ]; // Тестовый моб
+            io.to(partyId).emit('dungeon_started', { enemies: party.enemies, dungeonId: party.dungeonId });
             console.log(`Группа ${partyId} начала подземелье`);
         }
     });
 
-    // 5. Игрок атакует
+    // 5. Атака по врагу
     socket.on('attack', (data) => {
         const party = parties[data.partyId];
         if (party && party.status === 'in_progress') {
-            const enemy = party.enemies.find(e => e.id === data.enemyId);
+            const enemy = party.enemies[data.enemyId];
             if (enemy && enemy.hp > 0) {
-                // Сервер сам вычитает урон, защита от читов
                 enemy.hp -= data.dmg; 
                 if (enemy.hp < 0) enemy.hp = 0;
                 
-                // Если враг умер
-                let isDead = enemy.hp === 0;
-
                 // Рассылаем всем игрокам в группе новые данные
                 io.to(data.partyId).emit('enemy_damaged', { 
                     enemyId: data.enemyId, 
                     newHp: enemy.hp, 
-                    isDead: isDead,
                     attacker: data.name, 
                     dmg: data.dmg 
                 });
-
-                // Если все враги мертвы
-                if (party.enemies.every(e => e.hp === 0)) {
-                    party.status = 'finished';
-                    io.to(data.partyId).emit('dungeon_finished');
-                }
             }
         }
     });
 
-    // 6. Чат группы
-    socket.on('chat_message', (data) => {
-        io.to(data.partyId).emit('new_chat_message', { sender: data.sender, text: data.text });
-    });
-
-    // 7. Выход из группы
+    // 6. Выход из группы
     socket.on('leave_party', (partyId) => {
         if (parties[partyId]) {
             parties[partyId].members = parties[partyId].members.filter(m => m.id !== socket.id);
             socket.leave(partyId);
+            
             if (parties[partyId].members.length === 0) {
                 delete parties[partyId]; // Удаляем пустую группу
             } else {
-                if (parties[partyId].leader === socket.id) {
-                    // Если вышел лидер, передаем лидерство следующему
-                    parties[partyId].leader = parties[partyId].members[0].id;
+                if (parties[partyId].leaderId === socket.id) {
+                    // Если вышел лидер, назначаем нового
+                    parties[partyId].leaderId = parties[partyId].members[0].id;
+                    parties[partyId].leaderName = parties[partyId].members[0].name;
                 }
                 io.to(partyId).emit('party_updated', parties[partyId]);
             }
         }
+        socket.emit('left_success'); // Подтверждаем выход
     });
 
-    // 8. Отключение игрока
+    // 7. Отключение (закрытие вкладки)
     socket.on('disconnect', () => {
-        console.log('Игрок отключился:', socket.id);
         for (let partyId in parties) {
-            parties[partyId].members = parties[partyId].members.filter(m => m.id !== socket.id);
-            if (parties[partyId].members.length === 0) {
-                delete parties[partyId];
-            } else {
-                if (parties[partyId].leader === socket.id) {
-                    parties[partyId].leader = parties[partyId].members[0].id;
+            if (parties[partyId].members.some(m => m.id === socket.id)) {
+                parties[partyId].members = parties[partyId].members.filter(m => m.id !== socket.id);
+                if (parties[partyId].members.length === 0) {
+                    delete parties[partyId];
+                } else {
+                    if (parties[partyId].leaderId === socket.id) {
+                        parties[partyId].leaderId = parties[partyId].members[0].id;
+                        parties[partyId].leaderName = parties[partyId].members[0].name;
+                    }
+                    io.to(partyId).emit('party_updated', parties[partyId]);
                 }
-                io.to(partyId).emit('party_updated', parties[partyId]);
             }
         }
     });
 });
 
-// Render требует, чтобы сервер слушал порт из переменной окружения
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
     console.log(`Сервер запущен на порту ${PORT}`);

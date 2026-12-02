@@ -123,22 +123,28 @@ io.on('connection', (socket) => {
         }
     });
 
-    // 4. Начало боя (только для лидера)
-    socket.on('start_dungeon', (partyId) => {
-        const party = parties[partyId];
-        if (!party) return;
-        const me = party.members.find(m => m.id === socket.id);
-        if (me && party.leaderId === me.name) {   // ← сравниваем имя с именем
-            party.status = 'in_progress';
-            party.enemies = [
-                { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
-            ];
-            io.to(partyId).emit('dungeon_started', { enemies: party.enemies, dungeonId: party.dungeonId });
-            console.log(`Группа ${partyId} начала подземелье`);
-        } else {
-            socket.emit('error_msg', 'Только лидер может начать!');
-        }
-    });
+    // 4. Начало боя (разрешаем нажать любому, сервер запускает бой)
+socket.on('start_dungeon', (partyId) => {
+    const party = parties[partyId];
+    if (!party) return;
+
+    // ⚡ УБРАЛИ ПРОВЕРКУ НА ЛИДЕРА. Теперь любой из группы может начать.
+    party.status = 'in_progress';
+    party.enemies = [
+        { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
+    ];
+    
+    // Отправляем сигнал всем игрокам в группе, что бой начался
+    io.to(partyId).emit('dungeon_started', { enemies: party.enemies, dungeonId: party.dungeonId });
+    console.log(`Группа ${partyId} начала подземелье (инициатор: ${socket.id})`);
+});
+// ⚡ Запрос актуального состояния группы (для принудительного обновления)
+socket.on('get_party_state', (partyId) => {
+    const party = parties[partyId];
+    if (party) {
+        socket.emit('party_updated', party);
+    }
+});
 
     // 5. Атака по врагу (синхронизация урона)
     socket.on('attack', (data) => {

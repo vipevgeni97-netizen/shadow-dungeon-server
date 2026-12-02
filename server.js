@@ -70,17 +70,22 @@ socket.on('join_party', (data) => {
 });
 
     // 4. Начало боя (только для лидера)
-    socket.on('start_dungeon', (partyId) => {
-        const party = parties[partyId];
-        if (party && party.leaderId === socket.id) {
-            party.status = 'in_progress';
-            party.enemies = [
-                { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
-            ]; // Тестовый моб
-            io.to(partyId).emit('dungeon_started', { enemies: party.enemies, dungeonId: party.dungeonId });
-            console.log(`Группа ${partyId} начала подземелье`);
-        }
-    });
+socket.on('start_dungeon', (partyId) => {
+    const party = parties[partyId];
+    if (!party) return;
+    const me = party.members.find(m => m.id === socket.id);
+    if (me && party.leaderId === me.name) {   // ← сравниваем имя с именем
+        party.status = 'in_progress';
+        party.enemies = [
+            { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
+        ];
+        io.to(partyId).emit('dungeon_started', { enemies: party.enemies, dungeonId: party.dungeonId });
+        console.log(`Группа ${partyId} начала подземелье`);
+    } else {
+        socket.emit('error_msg', 'Только лидер может начать!');
+    }
+});
+
 
     // 5. Атака по врагу (синхронизация урона)
     socket.on('attack', (data) => {
@@ -102,45 +107,47 @@ socket.on('join_party', (data) => {
         }
     });
 
-    // 6. Выход из группы
-    socket.on('leave_party', (partyId) => {
-        if (parties[partyId]) {
-            parties[partyId].members = parties[partyId].members.filter(m => m.id !== socket.id);
-            socket.leave(partyId);
-            
-            if (parties[partyId].members.length === 0) {
-                delete parties[partyId]; // Удаляем пустую группу
-            } else {
-                if (parties[partyId].leaderId === socket.id) {
-                    // Если вышел лидер, назначаем нового
-                    parties[partyId].leaderId = parties[partyId].members[0].name;
-                    parties[partyId].leaderName = parties[partyId].members[0].name;
-                }
-                io.to(partyId).emit('party_updated', parties[partyId]);
-            }
-        }
-        socket.emit('left_success'); // Подтверждаем выход
-    });
+// 6. Выход из группы
+socket.on('leave_party', (partyId) => {
+    const party = parties[partyId];
+    if (!party) return socket.emit('left_success');   // группы уже нет — молча выходим
 
-    // 7. Отключение (закрытие вкладки / потеря связи)
-    socket.on('disconnect', () => {
-        for (let partyId in parties) {
-            if (parties[partyId].members.some(m => m.id === socket.id)) {
-                parties[partyId].members = parties[partyId].members.filter(m => m.id !== socket.id);
-                if (parties[partyId].members.length === 0) {
-                    delete parties[partyId];
-                } else {
-                    if (parties[partyId].leaderId === socket.id) {
-                        parties[partyId].leaderId = parties[partyId].members[0].id;
-                        parties[partyId].leaderName = parties[partyId].members[0].name;
-                    }
-                    io.to(partyId).emit('party_updated', parties[partyId]);
-                }
-            }
+    const me = party.members.find(m => m.id === socket.id);
+    const wasLeader = me && party.leaderId === me.name;
+
+    party.members = party.members.filter(m => m.id !== socket.id);
+    socket.leave(partyId);
+
+    if (party.members.length === 0) {
+        delete parties[partyId];
+    } else {
+        if (wasLeader) {
+            party.leaderId = party.members[0].name;
+            party.leaderName = party.members[0].name;
         }
-    });
+        io.to(partyId).emit('party_updated', party);
+    }
+    socket.emit('left_success');
 });
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-    console.log(`Сервер запущен на порту ${PORT}`);
+
+// 7. Отключение
+socket.on('disconnect', () => {
+    for (const partyId in parties) {
+        const party = parties[partyId];
+        const me = party.members.find(m => m.id === socket.id);
+        if (!me) continue;
+
+        const wasLeader = party.leaderId === me.name;
+        party.members = party.members.filter(m => m.id !== socket.id);
+
+        if (party.members.length === 0) {
+            delete parties[partyId];
+        } else {
+            if (wasLeader) {
+                party.leaderId = party.members[0].name;
+                party.leaderName = party.members[0].name;
+            }
+            io.to(partyId).emit('party_updated', party);
+        }
+    }
 });

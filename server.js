@@ -22,7 +22,7 @@ io.on('connection', (socket) => {
         const partyId = Math.random().toString(36).substring(2, 8).toUpperCase();
         parties[partyId] = {
             id: partyId,
-            leaderId: socket.id,
+            leaderId: data.name,
             leaderName: data.name,
             members: [{ 
                 id: socket.id, 

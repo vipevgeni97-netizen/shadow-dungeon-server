@@ -79,32 +79,35 @@ io.on('connection', (socket) => {
 
     // 4. Начало боя
 socket.on('start_dungeon', (partyId) => {
+    // ⚡ ВЕРНУЛИ ЛОГ ДЛЯ ОТЛАДКИ
+    console.log(`[Бой] Запрос на старт от ${socket.id} для группы ${partyId}`);
+    
     const party = parties[partyId];
-    if (!party) return;
+    if (!party) {
+        console.log(`[Бой] ОШИБКА: Группа ${partyId} не найдена!`);
+        return;
+    }
 
     const me = party.members.find(m => m.id === socket.id);
+    
     // ⚡ Проверка: начинает только лидер
     if (!me || party.leaderId !== me.name) {
+        console.log(`[Бой] ОТКАЗ: Игрок ${me ? me.name : '?'} не является лидером. Лидер: ${party.leaderId}`);
         return socket.emit('error_msg', 'Только лидер может начать!');
     }
+
+    console.log(`[Бой] УСПЕХ: Лидер ${me.name} начинает бой.`);
     party.status = 'in_progress';
-    party.enemies = [{ id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }];
+    party.enemies = [
+        { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
+    ];
     
     party.members.forEach(member => {
+        console.log(`[Бой] Отправляем dungeon_started игроку ${member.name} (${member.id})`);
         io.to(member.id).emit('dungeon_started', { 
             enemies: party.enemies, 
             dungeonId: party.dungeonId 
         });
-    });
-});
-    
-    // ⚡ ЖЕСТКАЯ РАССЫЛКА ВСЕМ УЧАСТНИКАМ ГРУППЫ ПО ИХ ID
-    party.members.forEach(member => {
-        io.to(member.id).emit('dungeon_started', { 
-            enemies: party.enemies, 
-            dungeonId: party.dungeonId 
-        });
-        console.log(`[Бой] Данные отправлены игроку ${member.name} (${member.id})`);
     });
 });
     // 5. Атака

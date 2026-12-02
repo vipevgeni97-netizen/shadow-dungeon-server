@@ -42,40 +42,87 @@ io.on('connection', (socket) => {
         console.log(`Группа ${partyId} создана игроком ${data.name}`);
     });
 
-   // 3. Вход в группу по ID
-socket.on('join_party', (data) => {
-    const party = parties[data.partyId];
-    if (party && party.status === 'waiting' && party.members.length < 5) {
-        // Проверка на дубликат
-        if (party.members.some(m => m.id === socket.id)) {
-            return socket.emit('error_msg', 'Вы уже в этой группе!');
+    // 3. Вход в группу по ID
+    socket.on('join_party', (data) => {
+        const party = parties[data.partyId];
+        if (party && party.status === 'waiting' && party.members.length < 5) {
+            // Проверка на дубликат
+            if (party.members.some(m => m.id === socket.id)) {
+                return socket.emit('error_msg', 'Вы уже в этой группе!');
+            }
+            
+            party.members.push({ 
+                id: socket.id, 
+                name: data.name, 
+                hp: data.hp, 
+                maxHp: data.maxHp,
+                lvl: data.lvl,   
+                cls: data.cls,   
+                race: data.race  
+            });
+            socket.join(data.partyId);
+            
+            io.to(data.partyId).emit('party_updated', party); 
+            socket.emit('join_success', party);
+        } else {
+            socket.emit('error_msg', 'Группа не найдена или уже началась.');
         }
+    });
 
-        party.members.push({ 
-            id: socket.id, 
-            name: data.name, 
-            hp: data.hp, 
-            maxHp: data.maxHp,
-            lvl: data.lvl,   
-            cls: data.cls,   
-            race: data.race  
-        });
-        socket.join(data.partyId);
-
-        // ⚡ Отправляем обновление ВСЕМ в комнате
-        io.to(data.partyId).emit('party_updated', party); 
+    // ⚡ НОВЫЙ ОБРАБОТЧИК: Автоматический вход в первую доступную группу
+    socket.on('auto_join_party', (data) => {
+        // Ищем первую группу, которая ждет игроков
+        const availableParty = Object.values(parties).find(p => p.status === 'waiting' && p.members.length < 5);
         
-        // ⚡ ДОПОЛНИТЕЛЬНО: Ищем создателя группы (лидера) и шлем ему ЛИЧНО в его сокет
-        const leader = party.members.find(m => m.name === party.leaderId);
-        if (leader && leader.id !== socket.id) { // Если лидер не тот, кто входит
-            io.to(leader.id).emit('party_updated', party);
-        }
+        if (availableParty) {
+            // Если нашли, заходим в неё
+            if (availableParty.members.some(m => m.id === socket.id)) {
+                return socket.emit('error_msg', 'Вы уже в этой группе!');
+            }
 
-        socket.emit('join_success', party);
-    } else {
-        socket.emit('error_msg', 'Группа не найдена или уже началась.');
-    }
-});
+            availableParty.members.push({ 
+                id: socket.id, 
+                name: data.name, 
+                hp: data.hp, 
+                maxHp: data.maxHp,
+                lvl: data.lvl,   
+                cls: data.cls,   
+                race: data.race  
+            });
+            
+            socket.join(availableParty.id);
+
+            // Отправляем обновление ВСЕМ (и лидеру, и новому игроку)
+            io.to(availableParty.id).emit('party_updated', availableParty);
+            socket.emit('join_success', availableParty);
+            
+            console.log(`[Авто-вход] Игрок ${data.name} вошел в группу ${availableParty.id}`);
+        } else {
+            // Если групп нет, создаем НОВУЮ для этого игрока
+            const partyId = Math.random().toString(36).substring(2, 8).toUpperCase();
+            parties[partyId] = {
+                id: partyId,
+                leaderId: data.name,
+                leaderName: data.name,
+                members: [{ 
+                    id: socket.id, 
+                    name: data.name, 
+                    hp: data.hp, 
+                    maxHp: data.maxHp,
+                    lvl: data.lvl,
+                    cls: data.cls,
+                    race: data.race
+                }],
+                status: 'waiting',
+                dungeonId: 1, // Дефолтное подземелье, если создаем через поиск
+                difficulty: 'bronze'
+            };
+            socket.join(partyId);
+            socket.emit('party_created', parties[partyId]);
+            console.log(`[Авто-вход] Групп не было, создана новая: ${partyId} игроком ${data.name}`);
+        }
+    });
+
     // 4. Начало боя (только для лидера)
     socket.on('start_dungeon', (partyId) => {
         const party = parties[partyId];

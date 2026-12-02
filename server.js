@@ -42,33 +42,32 @@ io.on('connection', (socket) => {
         console.log(`Группа ${partyId} создана игроком ${data.name}`);
     });
 
-    // 3. Вход в группу по ID
-    socket.on('join_party', (data) => {
-        const party = parties[data.partyId];
-        if (party && party.status === 'waiting' && party.members.length < 5) {
-            // Проверка на дубликат
-            if (party.members.some(m => m.id === socket.id)) {
-                return socket.emit('error_msg', 'Вы уже в этой группе!');
-            }
-            
-            party.members.push({ 
-                id: socket.id, 
-                name: data.name, 
-                hp: data.hp, 
-                maxHp: data.maxHp,
-                lvl: data.lvl,   // ⚡ Сохраняем уровень
-                cls: data.cls,   // ⚡ Сохраняем класс
-                race: data.race  // ⚡ Сохраняем расу
-            });
-            socket.join(data.partyId);
-            
-            io.to(data.partyId).emit('party_updated', party); // Обновляем у всех
-            socket.emit('join_success', party);
-            console.log(`Игрок ${data.name} вошел в группу ${data.partyId}`);
-        } else {
-            socket.emit('error_msg', 'Группа не найдена или уже началась.');
+    // Вход в группу по ID
+socket.on('join_party', (data) => {
+    const party = parties[data.partyId];
+    if (party && party.status === 'waiting' && party.members.length < 5) {
+        // Проверка на дубликат
+        if (party.members.some(m => m.id === socket.id)) {
+            return socket.emit('error_msg', 'Вы уже в этой группе!');
         }
-    });
+        
+        party.members.push({ 
+            id: socket.id, 
+            name: data.name, 
+            hp: data.hp, 
+            maxHp: data.maxHp,
+            lvl: data.lvl,   
+            cls: data.cls,   
+            race: data.race  
+        });
+        socket.join(data.partyId);
+        
+        io.to(data.partyId).emit('party_updated', party); 
+        socket.emit('join_success', party);
+    } else {
+        socket.emit('error_msg', 'Группа не найдена или уже началась.');
+    }
+});
 
     // 4. Начало боя (только для лидера)
     socket.on('start_dungeon', (partyId) => {

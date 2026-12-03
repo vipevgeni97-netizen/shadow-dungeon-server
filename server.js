@@ -11,18 +11,13 @@ const parties = {}; // Хранилище групп
 io.on('connection', (socket) => {
     console.log('Игрок подключился:', socket.id);
 
-socket.on('set_char_id', (charId) => {
-    socket.data.charId = charId;
-    console.log(`[Сокет] Игроку ${socket.id} присвоен charId: ${charId}`);
-});
-
-    // ⚡ АВТОМАТИЧЕСКАЯ ПРИВЯЗКА charId К СОКЕТУ
+    // Привязка charId к сокету
     socket.on('set_char_id', (charId) => {
         socket.data.charId = charId;
         console.log(`[Сокет] Игроку ${socket.id} присвоен charId: ${charId}`);
     });
 
-    // ⚡ 0. Восстановление сессии по charId (при переподключении)
+    // Восстановление сессии при переподключении
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
@@ -36,8 +31,7 @@ socket.on('set_char_id', (charId) => {
                 member.offline = false;
                 console.log(`[Реконнект] Игрок ${data.name} найден в группе ${partyId}. Сокет обновлен.`);
                 
-                socket.emit('party_updated', party);
-                
+                // Отправляем обновление всем в группе
                 party.members.forEach(m => {
                     const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === m.id);
                     if (targetSocket) {
@@ -79,10 +73,16 @@ socket.on('set_char_id', (charId) => {
         console.log(`[Создание] ${partyId} создана игроком ${data.name} (charId: ${data.charId})`);
     });
 
-    // 2. Получение списка групп
-    socket.on('get_parties', () => {
+    // 2. Поиск случайной группы
+    socket.on('find_party', (data) => {
         const openParties = Object.values(parties).filter(p => p.status === 'waiting' && p.members.length < 5);
-        socket.emit('parties_list', openParties);
+        if (openParties.length > 0) {
+            // Выбираем случайную
+            const randomParty = openParties[Math.floor(Math.random() * openParties.length)];
+            socket.emit('party_found', { partyId: randomParty.id });
+        } else {
+            socket.emit('error_msg', 'Свободных групп не найдено.');
+        }
     });
 
     // 3. Вход в группу
@@ -111,13 +111,11 @@ socket.on('set_char_id', (charId) => {
             
             console.log(`[Вход] Игрок ${data.name} вошел в ${data.partyId}. Теперь участников: ${party.members.length}`);
 
+            // Рассылаем обновление всем участникам
             party.members.forEach(member => {
                 const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
                 if (targetSocket) {
-                    console.log(`[Вход] Отправляем party_updated игроку ${member.name} (${member.id}) на сокет ${targetSocket.id}`);
                     io.to(targetSocket.id).emit('party_updated', party);
-                } else {
-                    console.log(`[Вход] ВНИМАНИЕ: Сокет для ${member.name} (${member.id}) не найден!`);
                 }
             });
 
@@ -131,26 +129,28 @@ socket.on('set_char_id', (charId) => {
     socket.on('start_dungeon', (partyId) => {
         console.log(`[Бой] Запрос на старт для группы ${partyId}`);
         const party = parties[partyId];
-        if (!party) {
-            console.log(`[Бой] ОШИБКА: Группа ${partyId} не найдена!`);
+        if (!party) return;
+        
+        // Защита от повторного запуска
+        if (party.status === 'in_progress') {
+            console.log(`[Бой] Группа ${partyId} уже в бою, игнорируем.`);
             return;
         }
 
         party.status = 'in_progress';
         party.enemies = [
-            { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50 }
+            { id: 0, name: 'Зомби', hp: 1000, maxHp: 1000, atk: 50, icon: '🧟', lvl: 1 },
+            { id: 1, name: 'Скелет', hp: 800, maxHp: 800, atk: 40, icon: '💀', lvl: 1 }
         ];
         
+        // Отправляем сигнал всем участникам
         party.members.forEach(member => {
             const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
             if (targetSocket) {
-                console.log(`[Бой] Отправляем dungeon_started игроку ${member.name} (${member.id}) на сокет ${targetSocket.id}`);
                 io.to(targetSocket.id).emit('dungeon_started', { 
                     enemies: party.enemies, 
                     dungeonId: party.dungeonId 
                 });
-            } else {
-                console.log(`[Бой] ВНИМАНИЕ: Сокет для ${member.name} (${member.id}) не найден!`);
             }
         });
     });
@@ -159,22 +159,36 @@ socket.on('set_char_id', (charId) => {
     socket.on('attack', (data) => {
         const party = parties[data.partyId];
         if (party && party.status === 'in_progress') {
-            const enemy = party.enemies[data.enemyId];
+            const enemy = party.enemies.find(e => e.id === data.enemyId);
             if (enemy && enemy.hp > 0) {
                 enemy.hp -= data.dmg; 
                 if (enemy.hp < 0) enemy.hp = 0;
+                const isDead = enemy.hp === 0;
                 
+                // Рассылаем всем участникам
                 party.members.forEach(member => {
                     const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
                     if (targetSocket) {
                         io.to(targetSocket.id).emit('enemy_damaged', { 
                             enemyId: data.enemyId, 
                             newHp: enemy.hp, 
+                            isDead: isDead,
                             attacker: data.name, 
                             dmg: data.dmg 
                         });
                     }
                 });
+
+                // Если все враги мертвы
+                if (party.enemies.every(e => e.hp === 0)) {
+                    party.status = 'finished';
+                    party.members.forEach(member => {
+                        const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
+                        if (targetSocket) {
+                            io.to(targetSocket.id).emit('dungeon_finished');
+                        }
+                    });
+                }
             }
         }
     });
@@ -214,6 +228,7 @@ socket.on('set_char_id', (charId) => {
 
     // 7. Отключение
     socket.on('disconnect', () => {
+        console.log('Игрок отключился:', socket.id);
         for (const partyId in parties) {
             const party = parties[partyId];
             const me = party.members.find(m => m.id === socket.data.charId);

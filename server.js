@@ -11,6 +11,11 @@ const parties = {}; // Хранилище групп
 io.on('connection', (socket) => {
     console.log('Игрок подключился:', socket.id);
 
+socket.on('set_char_id', (charId) => {
+    socket.data.charId = charId;
+    console.log(`[Сокет] Игроку ${socket.id} присвоен charId: ${charId}`);
+});
+
     // ⚡ АВТОМАТИЧЕСКАЯ ПРИВЯЗКА charId К СОКЕТУ
     socket.on('set_char_id', (charId) => {
         socket.data.charId = charId;

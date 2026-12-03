@@ -125,27 +125,27 @@ io.on('connection', (socket) => {
     });
 
     // 4. Начало боя
-socket.on('start_dungeon', (partyId) => {
-    console.log(`[Бой] Запрос на старт для группы ${partyId}`);
-    const party = parties[partyId];
-    if (!party) {
-        console.log(`[Бой] ОШИБКА: Группа ${partyId} не найдена!`);
-        return;
-    }
+    socket.on('start_dungeon', (partyId) => {
+        console.log(`[Бой] Запрос на старт для группы ${partyId}`);
+        const party = parties[partyId];
+        if (!party) {
+            console.log(`[Бой] ОШИБКА: Группа ${partyId} не найдена!`);
+            return;
+        }
 
-    party.status = 'in_progress';
-    party.enemies = [
-        { id: 0, name: 'Зомби', icon: '🧟', hp: 1000, maxHp: 1000, atk: 50, lvl: 1 } // ⚡ Добавили icon и lvl
-    ];
-    
-    // ⚡ Отправляем событие ВСЕМ в комнате группы (надежнее, чем искать сокеты)
-    io.to(partyId).emit('dungeon_started', { 
-        enemies: party.enemies, 
-        dungeonId: party.dungeonId 
+        party.status = 'in_progress';
+        party.enemies = [
+            { id: 0, name: 'Зомби', icon: '🧟', hp: 1000, maxHp: 1000, atk: 50, lvl: 1 }
+        ];
+        
+        // ⚡ Отправляем событие ВСЕМ в комнате группы (надежнее, чем искать сокеты)
+        io.to(partyId).emit('dungeon_started', { 
+            enemies: party.enemies, 
+            dungeonId: party.dungeonId 
+        });
+        
+        console.log(`[Бой] Событие dungeon_started разослано всем в комнате ${partyId}`);
     });
-    
-    console.log(`[Бой] Событие dungeon_started разослано всем в комнате ${partyId}`);
-});
 
     // 5. Атака (⚡ ИСПРАВЛЕНО НАЗВАНИЕ СОБЫТИЯ НА player_attack)
     socket.on('player_attack', (data) => {

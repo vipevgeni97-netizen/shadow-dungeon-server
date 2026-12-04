@@ -13,11 +13,14 @@ io.on('connection', (socket) => {
 
     socket.on('set_char_id', (charId) => {
         socket.data.charId = charId;
+        console.log(`[Сокет] Игроку ${socket.id} присвоен charId: ${charId}`);
     });
 
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
+        console.log(`[Реконнект] Игрок ${data.name} (${data.charId}) привязан к сокету ${socket.id}`);
+        
         for (const partyId in parties) {
             const party = parties[partyId];
             const member = party.members.find(m => m.id === data.charId);
@@ -48,6 +51,7 @@ io.on('connection', (socket) => {
         };
         socket.join(partyId);
         socket.emit('party_created', parties[partyId]);
+        console.log(`[Создание] ${partyId} создана игроком ${data.name}`);
     });
 
     socket.on('get_parties', () => {
@@ -78,11 +82,14 @@ io.on('connection', (socket) => {
         }
     });
 
-    // ⚡ ЗАПУСК БОЯ
+    // ⚡ ЗАПУСК БОЯ (Исправленная логика)
     socket.on('start_dungeon', (partyId) => {
         console.log(`[Бой] Запрос на старт для группы ${partyId}`);
         const party = parties[partyId];
-        if (!party) return;
+        if (!party) {
+            console.log(`[Бой] ОШИБКА: Группа ${partyId} не найдена!`);
+            return;
+        }
 
         party.status = 'in_progress';
         
@@ -94,10 +101,18 @@ io.on('connection', (socket) => {
             { id: 0, name: 'Зомби', icon: '🧟', hp: hpMax, maxHp: hpMax, atk: 50, def: 10, lvl: 1 }
         ];
         
-        // Отправляем всем в группе
-        io.to(partyId).emit('dungeon_started', { 
-            enemies: party.enemies, 
-            dungeonId: party.dungeonId 
+        // ⚡ Рассылаем КАЖДОМУ участнику лично в его сокет
+        party.members.forEach(member => {
+            const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
+            if (targetSocket) {
+                console.log(`[Бой] Отправляем dungeon_started игроку ${member.name} (${member.id})`);
+                io.to(targetSocket.id).emit('dungeon_started', { 
+                    enemies: party.enemies, 
+                    dungeonId: party.dungeonId 
+                });
+            } else {
+                console.log(`[Бой] ВНИМАНИЕ: Сокет для ${member.name} (${member.id}) не найден!`);
+            }
         });
     });
 

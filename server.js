@@ -91,16 +91,22 @@ io.on('connection', (socket) => {
         startEnemyTurnLoop(partyId);
     });
 
-    // ⚡ АТАКА ИГРОКА (ИСПРАВЛЕНО)
+    // ⚡ АТАКА ИГРОКА (С АВТО-ВЫБОРОМ ЖИВОЙ ЦЕЛИ)
     socket.on('player_attack', (data) => {
         const party = parties[data.partyId];
         if (!party || party.status !== 'in_progress') return;
 
         const attacker = party.members.find(m => m.id === socket.data.charId);
-        const enemy = party.enemies.find(e => e.id === data.enemyId);
-        if (!attacker || !enemy || enemy.hp <= 0) return;
+        let enemy = party.enemies.find(e => e.id === data.enemyId);
 
-        // ⚡ ИСПРАВЛЕННЫЙ РАСЧЕТ УРОНА (убрали жесткий множитель 1.5)
+        // ⚡ ФИКС: Если монстр мертв или его нет, ищем первого живого
+        if (!enemy || enemy.hp <= 0) {
+            enemy = party.enemies.find(e => e.hp > 0);
+        }
+
+        // Если живых монстров нет — выходим
+        if (!attacker || !enemy) return;
+
         let dmg = Math.max(1, Math.round((data.playerAtk || 10) * (0.85 + Math.random() * 0.3) - enemy.def * 0.5));
         
         const isCrit = Math.random() < 0.1;

@@ -1,8 +1,7 @@
-// server.js
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { DUNGEONS, generateBossLoot } = require('./gameData.js'); // Импортируем данные
+const { DUNGEONS, generateBossLoot } = require('./gameData.js'); // ⚡ Проверьте название файла (gameData.js)
 
 const app = express();
 const server = http.createServer(app);
@@ -46,13 +45,13 @@ io.on('connection', (socket) => {
                 hp: data.hp, maxHp: data.maxHp, lvl: data.lvl, 
                 cls: data.cls, race: data.race, 
                 atk: data.atk, def: data.def, crit: data.crit, 
-                equip: data.equip || {}, // ⚡ Сохраняем экипировку для сетов
+                equip: data.equip || {},
                 offline: false, dead: false
             }],
             status: 'waiting', 
             dungeonId: data.dungeonId, 
             difficulty: data.difficulty || 'bronze',
-            currentStage: 0, wave: 0, enemies: []
+            currentStage: 0, wave: 0, enemies: [], bossPhase: false, bossTurn: 0
         };
         socket.join(partyId);
         socket.emit('party_created', parties[partyId]);
@@ -93,6 +92,8 @@ io.on('connection', (socket) => {
         party.status = 'in_progress';
         party.currentStage = 0;
         party.wave = 0;
+        party.bossPhase = false;
+        party.bossTurn = 0;
         party.dungeonData = DUNGEONS.find(d => d.id === party.dungeonId) || DUNGEONS[0];
 
         // Хилим всех перед боем
@@ -137,26 +138,21 @@ io.on('connection', (socket) => {
             enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, 
             attackerName: attacker.name, dmg: dmg, isCrit: isCrit 
         });
-
-        if (enemy.dead) checkWaveCleared(party);
     });
 
     // ⚡ СИНХРОНИЗАЦИЯ HP (После зелий и регенерации)
-socket.on('sync_hp', (data) => {
-    for (const partyId in parties) {
-        const party = parties[partyId];
-        const member = party.members.find(m => m.id === socket.data.charId);
-        if (member) {
-            member.hp = data.hp;
-            // Если это наш игрок, обновляем и в объекте C на клиенте
-            if (member.id === socket.data.charId) {
-                // Отправляем обновление всем, чтобы полоска не откатывалась
+    socket.on('sync_hp', (data) => {
+        for (const partyId in parties) {
+            const party = parties[partyId];
+            const member = party.members.find(m => m.id === socket.data.charId);
+            if (member) {
+                member.hp = data.hp;
+                member.maxHp = data.maxHp || member.maxHp;
                 broadcastToParty(party, 'party_updated', party);
+                break;
             }
-            break;
         }
-    }
-});
+    });
 
     socket.on('leave_party', (partyId) => {
         const party = parties[partyId];
@@ -209,19 +205,6 @@ function spawnWave(party) {
     broadcastToParty(party, 'wave_spawned', { wave: party.wave + 1, enemies: party.enemies, note: waveDef.note });
 }
 
-function checkWaveCleared(party) {
-    if (party.enemies.every(e => e.hp <= 0)) {
-        party.wave++;
-        const d = party.dungeonData;
-        
-        if (party.wave >= (d.waves ? d.waves.length : 0)) {
-            spawnBoss(party);
-        } else {
-            setTimeout(() => spawnWave(party), 3000);
-        }
-    }
-}
-
 function spawnBoss(party) {
     const d = party.dungeonData;
     const diffMult = party.difficulty === 'gold' ? 4 : (party.difficulty === 'silver' ? 2 : 1);
@@ -234,6 +217,10 @@ function spawnBoss(party) {
         dead: false, boss: true
     }];
 
+    // ⚡ ВАЖНО: Включаем фазу босса
+    party.bossPhase = true; 
+    party.bossTurn = 0;
+
     broadcastToParty(party, 'boss_spawned', { boss: party.enemies[0] });
 }
 
@@ -241,15 +228,56 @@ function startEnemyTurnLoop(partyId) {
     const party = parties[partyId];
     if (!party) return;
 
-    const interval = setInterval(() => {
-        if (party.status !== 'in_progress') { clearInterval(interval); return; }
+    // Очищаем старый интервал, если он был
+    if (party.enemyInterval) clearInterval(party.enemyInterval);
+
+    party.enemyInterval = setInterval(() => {
+        if (party.status !== 'in_progress') { clearInterval(party.enemyInterval); return; }
+
+        // ⚡ 1. ПРИЗЫВ КРЫС (Только для 1-го босса)
+        if (party.bossPhase && party.enemies[0] && !party.enemies[0].dead && party.enemies[0].name.includes('Жироклык')) {
+            party.bossTurn = (party.bossTurn || 0) + 1;
+            if (party.bossTurn % 3 === 0) {
+                for (let i = 0; i < 2; i++) {
+                    party.enemies.push({
+                        id: Date.now() + Math.random(), name: 'Крыса', icon: '🐀',
+                        hp: Math.floor(party.enemies[0].maxHp * 0.1), maxHp: Math.floor(party.enemies[0].maxHp * 0.1),
+                        atk: Math.floor(party.enemies[0].atk * 0.8), def: 5, lvl: 1, dead: false, bossminion: true
+                    });
+                }
+                broadcastToParty(party, 'wave_spawned', { wave: 'Босс', enemies: party.enemies, note: 'Жироклык призывает крыс!' });
+            }
+        }
 
         const aliveEnemies = party.enemies.filter(e => e.hp > 0);
         const alivePlayers = party.members.filter(m => !m.dead && m.hp > 0);
 
-        if (aliveEnemies.length === 0 || alivePlayers.length === 0) return;
+        // ⚡ 2. ПРОВЕРКА КОНЦА ВОЛНЫ ИЛИ БОЯ
+        if (aliveEnemies.length === 0) {
+            if (party.bossPhase) {
+                // Босс побежден - завершаем бой
+                party.status = 'finished';
+                const loot = generateBossLoot(party.dungeonData, party.difficulty, party.currentStage || 0);
+                const skullRange = party.dungeonData.skullRange || [2, 15];
+                const skulls = Math.floor(Math.random() * (skullRange[1] - skullRange[0] + 1)) + skullRange[0];
+                
+                broadcastToParty(party, 'dungeon_finished', { loot: loot, skulls: skulls });
+                clearInterval(party.enemyInterval);
+            } else {
+                // Волна зачищена - спавним следующую или босса
+                party.wave++;
+                if (party.wave >= (party.dungeonData.waves ? party.dungeonData.waves.length : 0)) {
+                    spawnBoss(party);
+                } else {
+                    spawnWave(party);
+                }
+            }
+            return;
+        }
 
-        // Враг бьет
+        if (alivePlayers.length === 0) return; // Ждем, пока кто-то воскреснет
+
+        // ⚡ 3. АТАКА ВРАГА
         const enemy = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
         const target = alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
 
@@ -261,21 +289,11 @@ function startEnemyTurnLoop(partyId) {
             targetId: target.id, newHp: target.hp, isDead: target.dead, attackerName: enemy.name, dmg: dmg 
         });
 
-        // Проверка на победу/поражение
+        // Проверка на поражение группы
         if (party.members.every(p => p.dead)) {
             party.status = 'finished';
             broadcastToParty(party, 'party_failed');
-            clearInterval(interval);
-        } else if (party.enemies.every(e => e.hp <= 0) && party.enemies.some(e => e.boss)) {
-            party.status = 'finished';
-            
-            // ⚡ ГЕНЕРАЦИЯ ЛУТА
-            const loot = generateBossLoot(party.dungeonData, party.difficulty, party.currentStage || 0);
-            const skullRange = party.dungeonData.skullRange || [2, 15];
-            const skulls = Math.floor(Math.random() * (skullRange[1] - skullRange[0] + 1)) + skullRange[0];
-
-            broadcastToParty(party, 'dungeon_finished', { loot: loot, skulls: skulls });
-            clearInterval(interval);
+            clearInterval(party.enemyInterval);
         }
     }, 4000);
 }

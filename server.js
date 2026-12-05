@@ -10,8 +10,6 @@ const parties = {};
 const enemyTimers = {}; 
 
 io.on('connection', (socket) => {
-    console.log('Игрок подключился:', socket.id);
-
     socket.on('set_char_id', (charId) => { socket.data.charId = charId; });
     
     socket.on('reconnect_player', (data) => {
@@ -42,7 +40,7 @@ io.on('connection', (socket) => {
         
         parties[partyId] = {
             id: partyId, 
-            leaderId: data.charId, // ⚡ ИСПОЛЬЗУЕМ ПЕРЕДАННЫЙ charId
+            leaderId: data.charId,
             leaderName: data.name,
             members: [{ 
                 id: data.charId, socketId: socket.id, name: data.name, 
@@ -50,9 +48,7 @@ io.on('connection', (socket) => {
                 cls: data.cls, race: data.race, offline: false,
                 atk: data.atk, def: data.def, crit: data.crit
             }],
-            status: 'waiting', 
-            dungeonId: data.dungeonId, 
-            difficulty: data.difficulty || 'bronze'
+            status: 'waiting', dungeonId: data.dungeonId, difficulty: data.difficulty || 'bronze'
         };
         socket.join(partyId);
         socket.emit('party_created', parties[partyId]);
@@ -81,7 +77,6 @@ io.on('connection', (socket) => {
         }
     });
 
-    // ⚡ СТАРТ БОЯ
     socket.on('start_dungeon', (partyId) => {
         const party = parties[partyId];
         if (!party || party.leaderId !== socket.data.charId || party.status === 'in_progress') return;
@@ -94,6 +89,9 @@ io.on('connection', (socket) => {
             { id: 'e3', name: 'Монстр 3', icon: '👹', hp: 150, maxHp: 150, atk: 20, def: 5, lvl: 1 }
         ];
         
+        // ⚡ СБРАСЫВАЕМ ХП ПЕРЕД БОЕМ
+        party.members.forEach(m => { m.hp = m.maxHp; m.dead = false; });
+
         const battleState = {
             dungeonId: party.dungeonId,
             foes: party.enemies,
@@ -104,7 +102,6 @@ io.on('connection', (socket) => {
         startEnemyTurns(partyId);
     });
 
-    // ⚡ АТАКА
     socket.on('player_attack', (data) => {
         const party = parties[data.partyId];
         if (!party || party.status !== 'in_progress') return;
@@ -120,6 +117,7 @@ io.on('connection', (socket) => {
             enemy.hp -= dmg;
             if (enemy.hp < 0) enemy.hp = 0;
 
+            // Рассылаем всем в комнате
             io.to(data.partyId).emit('enemy_hit', {
                 enemyId: enemy.id, dmg: dmg, isCrit: isCrit, newHp: enemy.hp,
                 isDead: enemy.hp <= 0, attackerName: player.name

@@ -1,6 +1,15 @@
 // gameData.js
+const DUNGEONS = [
+ {id:1,name:'Тёмные катакомбы',icon:'⚰️',reqLvl:1,count:10,mult:1, mobs:['Скелет-разведчик','Скелет-жрец','Зомби','Гниющий паук','Пещерная жаба'], micons:['💀','🧙','🧟','🕷️','🐸'], boss:'Жироклык, вожак крыс',bicon:'🐀', waves:[{count:2,note:'Разминка.'},{count:3,note:'Скелет-жрец лечит.'},{count:3,note:'Пауки и жабы.'}], skullRange:[2,15]},
+ {id:2,name:'Забытые шахты',icon:'⛏️',reqLvl:3,count:12,mult:1.7, mobs:['Гоблин-вор','Каменный голем','Паук-ядерник','Гнолл','Теневой змей'], micons:['👺','🗿','🕷️','👹','🐍'], boss:'Король гоблинов Крибл',bicon:'👑', waves:[{count:2,note:'Воры и гноллы.'},{count:3,note:'Голем.'},{count:4,note:'Змей.'}], skullRange:[6,30]},
+ {id:3,name:'Логово разбойников',icon:'🏴‍☠️',reqLvl:6,count:14,mult:2.5, mobs:['Разбойник','Наёмник','Бандит-лучник','Головорез','Плут'], micons:['🗡️','⚔️','🏹','🔨','🎭'], boss:'Атаман Кровавый Рожок',bicon:'🪝', waves:[{count:3,note:'Плуты.'},{count:3,note:'Лучники!'},{count:4,note:'Головорезы.'}], skullRange:[12,45]},
+ {id:4,name:'Расколотый храм',icon:'🕍',reqLvl:9,count:16,mult:3.5, mobs:['Тёмный жрец','Ослеплённый паладин','Служитель тьмы','Светлый элементаль','Еретик'], micons:['🧙','🛡️','👤','✨','🔥'], boss:'Падший епископ',bicon:'⛪', waves:[{count:3,note:'Смешанная волна.'},{count:4,note:'Служители.'},{count:4,note:'Еретики.'}], skullRange:[20,60]},
+ {id:5,name:'Огненные глубины',icon:'🌋',reqLvl:12,count:16,mult:4.0, mobs:['Лавовый элементаль','Ифрит','Огненный змей','Демон','Пепельный голем'], micons:['🔥','👺','🐍','😈','🗿'], boss:'Повелитель Пламени',bicon:'🐉', waves:[{count:3,note:'Элементали.'},{count:4,note:'Демоны.'},{count:4,note:'Големы.'}], skullRange:[30,80]},
+ {id:6,name:'Руины цивилизации',icon:'🏛️',reqLvl:15,count:18,mult:4.5, mobs:['Древний страж','Мумия','Проклятый идол','Каменная горгулья','Дух-хранитель'], micons:['🗿','🧟','🗿','🦇','👻'], boss:'Первый Император',bicon:'👑', waves:[{count:4,note:'Стражи.'},{count:4,note:'Мумии.'},{count:5,note:'Гаргульи.'}], skullRange:[40,100]},
+ {id:7,name:'Замок вампиров',icon:'🏰',reqLvl:18,count:20,mult:5.0, mobs:['Вампир-слуга','Кровавая дева','Призрак замка','Гарпия','Упырь'], micons:['🧛','👩‍🦰','👻','🦅','🧟'], boss:'Граф Носферату',bicon:'🧛‍♂️', waves:[{count:4,note:'Слуги.'},{count:5,note:'Призраки.'},{count:5,note:'Упыри.'}], skullRange:[50,120]},
+ {id:8,name:'Сердце Теней',icon:'💀',reqLvl:21,count:22,mult:5.5, mobs:['Теневой охотник','Призрак','Лич','Страж бездны','Некромант'], micons:['👤','👻','💀','🛡️','🧙'], boss:'Владыка Теней',bicon:'💀', waves:[{count:5,note:'Охотники.'},{count:5,note:'Нежить.'},{count:6,note:'Стражи.'}], skullRange:[70,150]}
+];
 
-// 1. БАЗОВЫЕ ДАННЫЕ ДЛЯ ГЕНЕРАЦИИ ПРЕДМЕТОВ
 const RARITY = [
     {k:'grey',n:'Потрёпанный',m:.6,c:'r-grey'}, {k:'common',n:'Обычный',m:.9,c:'r-common'}, 
     {k:'improved',n:'Улучшенный',m:1.1,c:'r-improved'}, {k:'rare',n:'Редкий',m:1.3,c:'r-rare'}, 
@@ -41,13 +50,10 @@ const ADJ_BY_DUNGEON={
   8:{bronze:['Благословенный'],silver:['Благословенный'],gold:['Благословенный']}
 };
 
-const DUNGEONS = [ /* ... сюда вставь массив DUNGEONS из своего data.js ... */ ];
-
-// 2. ФУНКЦИИ ГЕНЕРАЦИИ (Полная копия из data.js)
-function ceil(n){return Math.ceil(n-1e-9)}
-function tierMult(tier){return 1+tier*0.10}
-function rnd(a,b){return Math.floor(Math.random()*(b-a+1))+a}
-function pick(a){return a[Math.floor(Math.random()*a.length)]}
+const ceil=(n)=>Math.ceil(n-1e-9);
+const tierMult=(tier)=>1+tier*0.10;
+const rnd=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;
+const pick=(a)=>a[Math.floor(Math.random()*a.length)];
 
 function genItem(tier,forceRar,starter,adjName,forceType){
  tier=Math.max(0,Math.min(6,tier||0));
@@ -55,7 +61,7 @@ function genItem(tier,forceRar,starter,adjName,forceType){
  const rarObj=RARITY.find(x=>x.k===rk)||RARITY.find(x=>x.k==='common');
  const rkSafe=rarObj.k;
  let type;
- if(starter){ type=ITEM_TYPES[0] } // упрощенно для старта
+ if(starter){ type=ITEM_TYPES[0] }
  else if(forceType){type=ITEM_TYPES.find(t=>t.en===forceType)||ITEM_TYPES[0]}
  else{type=ITEM_TYPES[rnd(0,ITEM_TYPES.length-1)]}
 
@@ -80,7 +86,6 @@ function genItem(tier,forceRar,starter,adjName,forceType){
  return it;
 }
 
-// 3. ТА САМАЯ ЛОГИКА ВЫПАДЕНИЯ (из combat.js)
 function rollAdjForDungeon(did,diffKey){
     const table=ADJ_BY_DUNGEON[did]||{bronze:ADJ_ALL,silver:ADJ_ALL,gold:ADJ_ALL};
     const arr=table[diffKey]||table.bronze||ADJ_ALL;
@@ -132,14 +137,10 @@ function generateBossLoot(dungeon, diffKey, stage) {
             else loot.push(genItem(0, 'improved', false, adj)); 
         }
     }
-    
-    // Первое прохождение гарантирует улучшенный предмет
-    // (Сервер пока не знает S.done, поэтому добавим проверку, если сможешь передать флаг)
-    // if (C && C.firstClear) { loot.push(genItem(0, 'improved', false, adj)); }
-    
     return loot;
 }
 
+// ⚡ ЭКСПОРТ ДЛЯ СЕРВЕРА
 module.exports = { 
     DUNGEONS, 
     generateBossLoot, 

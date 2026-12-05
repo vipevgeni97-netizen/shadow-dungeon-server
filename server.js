@@ -141,18 +141,22 @@ io.on('connection', (socket) => {
         if (enemy.dead) checkWaveCleared(party);
     });
 
-    // ⚡ СИНХРОНИЗАЦИЯ HP (После зелий)
-    socket.on('sync_hp', (data) => {
-        for (const partyId in parties) {
-            const party = parties[partyId];
-            const member = party.members.find(m => m.id === socket.data.charId);
-            if (member) {
-                member.hp = data.hp;
+    // ⚡ СИНХРОНИЗАЦИЯ HP (После зелий и регенерации)
+socket.on('sync_hp', (data) => {
+    for (const partyId in parties) {
+        const party = parties[partyId];
+        const member = party.members.find(m => m.id === socket.data.charId);
+        if (member) {
+            member.hp = data.hp;
+            // Если это наш игрок, обновляем и в объекте C на клиенте
+            if (member.id === socket.data.charId) {
+                // Отправляем обновление всем, чтобы полоска не откатывалась
                 broadcastToParty(party, 'party_updated', party);
-                break;
             }
+            break;
         }
-    });
+    }
+});
 
     socket.on('leave_party', (partyId) => {
         const party = parties[partyId];

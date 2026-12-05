@@ -1,37 +1,147 @@
 // gameData.js
-const DUNGEONS = [
- {id:1,name:'Тёмные катакомбы',icon:'⚰️',reqLvl:1,mult:1,
-  mobs:['Скелет-разведчик','Скелет-жрец','Зомби','Гниющий паук','Пещерная жаба'],
-  micons:['💀','🧙','🧟','🕷️','🐸'], boss:'Жироклык, вожак крыс',bicon:'🐀',
-  waves:[{count:2,note:'Разминка.'},{count:3,note:'Скелет-жрец лечит.'},{count:3,note:'Пауки и жабы.'}]},
- {id:2,name:'Забытые шахты',icon:'⛏️',reqLvl:3,mult:1.7,
-  mobs:['Гоблин-вор','Каменный голем','Паук-ядерник','Гнолл','Теневой змей'],
-  micons:['👺','🗿','🕷️','👹','🐍'], boss:'Король гоблинов Крибл',bicon:'👑',
-  waves:[{count:2,note:'Воры и гноллы.'},{count:3,note:'Голем.'},{count:4,note:'Змей.'}]},
- {id:3,name:'Логово разбойников',icon:'🏴‍☠️',reqLvl:6,mult:2.5,
-  mobs:['Разбойник','Наёмник','Бандит-лучник','Головорез','Плут'],
-  micons:['🗡️','⚔️','🏹','🔨','🎭'], boss:'Атаман Кровавый Рожок',bicon:'🪝',
-  waves:[{count:3,note:'Плуты.'},{count:3,note:'Лучники!'},{count:4,note:'Головорезы.'}]}
+
+// 1. БАЗОВЫЕ ДАННЫЕ ДЛЯ ГЕНЕРАЦИИ ПРЕДМЕТОВ
+const RARITY = [
+    {k:'grey',n:'Потрёпанный',m:.6,c:'r-grey'}, {k:'common',n:'Обычный',m:.9,c:'r-common'}, 
+    {k:'improved',n:'Улучшенный',m:1.1,c:'r-improved'}, {k:'rare',n:'Редкий',m:1.3,c:'r-rare'}, 
+    {k:'unique',n:'Уникальный',m:1.8,c:'r-unique'}, {k:'legend',n:'Легендарный',m:2.5,c:'r-legend'}
 ];
 
-// Упрощенный генератор предметов для лута
-function getRandomItem(dungeonId, diffKey) {
-    // В реальном проекте здесь должна быть логика как в data.js
-    // Пока возвращаем заглушку-предмет, но с рандомными статами
-    const rarities = ['common', 'improved', 'rare', 'unique'];
-    const rar = diffKey === 'gold' ? rarities[Math.floor(Math.random()*2)+2] : rarities[Math.floor(Math.random()*2)];
-    
-    return {
-        id: Date.now() + Math.random(),
-        name: `Трофей из подземелья ${dungeonId} (${rar})`,
-        icon: '🎁',
-        rar: rar,
-        slot: 'misc', // Пока просто положим в рюкзак
-        price: Math.floor(Math.random() * 500) + 100,
-        atk: Math.floor(Math.random() * 20),
-        def: Math.floor(Math.random() * 15),
-        hp: Math.floor(Math.random() * 50)
-    };
+const ADJ_DATA = [
+    {n:'Железный', en:'iron',bonus:3,reqLvl:1}, {n:'Стальной', en:'steel',bonus:5,reqLvl:2},
+    {n:'Серебряный',en:'silver',bonus:7,reqLvl:4}, {n:'Рунический', en:'runic',bonus:10,reqLvl:6},
+    {n:'Тёмный',en:'dark',bonus:12,reqLvl:8}, {n:'Светлый',en:'light',bonus:14,reqLvl:10},
+    {n:'Огненный',en:'fire',bonus:16,reqLvl:12}, {n:'Ледяной',en:'ice',bonus:18,reqLvl:14},
+    {n:'Грозовой',en:'storm',bonus:20,reqLvl:16}, {n:'Древний',en:'ancient',bonus:22,reqLvl:18},
+    {n:'Кровавый',en:'blood',bonus:24,reqLvl:20}, {n:'Благословенный',en:'blessed',bonus:30,reqLvl:20}
+];
+const ADJ_ALL = ADJ_DATA.map(a=>a.n);
+
+const ITEM_TYPES = [ 
+    {slot:'weapon',n:'Кинжал',icon:'🗡️',cls:'warrior',base:'weapon', en:'dagger'}, 
+    {slot:'weapon',n:'Лук',icon:'🏹',cls:'archer',base:'weapon', en:'bow'}, 
+    {slot:'weapon',n:'Посох',icon:'🪄',cls:'mage',base:'weapon', en:'staff'}, 
+    {slot:'weapon',n:'Булава',icon:'🔨',cls:'priest',base:'weapon', en:'mace'},
+    {slot:'armor',n:'Щит',icon:'🛡️',base:'shield', en:'shield'}, 
+    {slot:'amulet',n:'Ожерелье',icon:'📿',base:'amulet', en:'amulet'}
+];
+
+const WEAPON_BASE={common:{atk:10,def:4,hp:10,luck:0},improved:{atk:15,def:10,hp:20,luck:5},rare:{atk:27,def:16,hp:35,luck:7},unique:{atk:42,def:25,hp:60,luck:11}};
+const SHIELD_BASE=(()=>{const c={atk:3,def:10,hp:25,luck:0};const i={atk:Math.ceil(c.atk*1.35),def:Math.ceil(c.def*1.35),hp:Math.ceil(c.hp*1.35),luck:0};const r={atk:Math.ceil(i.atk*1.25),def:Math.ceil(i.def*1.25),hp:Math.ceil(i.hp*1.25),luck:0};const u={atk:Math.ceil(r.atk*1.25),def:Math.ceil(r.def*1.25),hp:Math.ceil(r.hp*1.25),luck:0};return{common:c,improved:i,rare:r,unique:u}})();
+const AMULET_BASE=(()=>{const c={atk:7,def:5,hp:5,luck:5};const i={atk:Math.ceil(c.atk*1.30),def:Math.ceil(c.def*1.30),hp:Math.ceil(c.hp*1.30),luck:Math.ceil(c.luck*1.30)};const r={atk:Math.ceil(i.atk*1.30),def:Math.ceil(i.def*1.30),hp:Math.ceil(i.hp*1.30),luck:Math.ceil(i.luck*1.30)};const u={atk:Math.ceil(r.atk*1.30),def:Math.ceil(r.def*1.30),hp:Math.ceil(r.hp*1.30),luck:Math.ceil(r.luck*1.30)};return{common:c,improved:i,rare:r,unique:u}})();
+
+const ADJ_BY_DUNGEON={
+  1:{bronze:['Железный'],silver:['Железный'],gold:['Железный']},
+  2:{bronze:['Стальной','Серебряный'],silver:['Стальной','Серебряный'],gold:['Стальной','Серебряный']},
+  3:{bronze:['Рунический'],silver:['Рунический'],gold:['Рунический']},
+  4:{bronze:['Тёмный','Светлый'],silver:['Тёмный','Светлый'],gold:['Тёмный','Светлый']},
+  5:{bronze:['Огненный','Ледяной','Грозовой'],silver:['Огненный','Ледяной','Грозовой'],gold:['Огненный','Ледяной','Грозовой']},
+  6:{bronze:['Древний'],silver:['Древний'],gold:['Древний']},
+  7:{bronze:['Кровавый'],silver:['Кровавый'],gold:['Кровавый']},
+  8:{bronze:['Благословенный'],silver:['Благословенный'],gold:['Благословенный']}
+};
+
+const DUNGEONS = [ /* ... сюда вставь массив DUNGEONS из своего data.js ... */ ];
+
+// 2. ФУНКЦИИ ГЕНЕРАЦИИ (Полная копия из data.js)
+function ceil(n){return Math.ceil(n-1e-9)}
+function tierMult(tier){return 1+tier*0.10}
+function rnd(a,b){return Math.floor(Math.random()*(b-a+1))+a}
+function pick(a){return a[Math.floor(Math.random()*a.length)]}
+
+function genItem(tier,forceRar,starter,adjName,forceType){
+ tier=Math.max(0,Math.min(6,tier||0));
+ const rk=forceRar||'common';
+ const rarObj=RARITY.find(x=>x.k===rk)||RARITY.find(x=>x.k==='common');
+ const rkSafe=rarObj.k;
+ let type;
+ if(starter){ type=ITEM_TYPES[0] } // упрощенно для старта
+ else if(forceType){type=ITEM_TYPES.find(t=>t.en===forceType)||ITEM_TYPES[0]}
+ else{type=ITEM_TYPES[rnd(0,ITEM_TYPES.length-1)]}
+
+ const baseRk=(rkSafe==='legend')?'unique':rkSafe;
+ const baseSet=type.base==='weapon'?WEAPON_BASE:type.base==='shield'?SHIELD_BASE:AMULET_BASE;
+ const base=baseSet[baseRk]||baseSet.common;
+ let adjObj;
+ if(adjName){adjObj=ADJ_DATA.find(a=>a.n===adjName)||ADJ_DATA[0]}
+ else{const nm=pick(ADJ_ALL);adjObj=ADJ_DATA.find(a=>a.n===nm)||ADJ_DATA[0]}
+ const bonus=adjObj.bonus;
+ const tm=tierMult(tier);
+ const atk=ceil((base.atk+bonus)*tm);
+ const def=ceil((base.def+bonus)*tm);
+ const hp=ceil((base.hp+bonus)*tm*10);
+ const luck=ceil(((base.luck||0)+bonus)*tm);
+ const it={id:Date.now()+Math.random(),tier,rar:rkSafe,slot:type.slot,icon:type.icon, img:`${adjObj.en}_${type.en}.png`, name:`${adjObj.n} ${type.n} +${tier}`,adj:adjObj.n,reqLvl:adjObj.reqLvl,atk,def,hp,luck};
+ if(type.slot==='weapon'&&type.cls)it.cls=type.cls;
+ if(!it.luck)delete it.luck;
+ const statSum=it.atk+it.def+it.hp+(it.luck||0)*3;
+ const rarIdx=RARITY.findIndex(r=>r.k===rkSafe);
+ it.price=Math.floor(statSum*(1+rarIdx*0.5)*(1+tier*0.15));
+ return it;
 }
 
-module.exports = { DUNGEONS, getRandomItem };
+// 3. ТА САМАЯ ЛОГИКА ВЫПАДЕНИЯ (из combat.js)
+function rollAdjForDungeon(did,diffKey){
+    const table=ADJ_BY_DUNGEON[did]||{bronze:ADJ_ALL,silver:ADJ_ALL,gold:ADJ_ALL};
+    const arr=table[diffKey]||table.bronze||ADJ_ALL;
+    return pick(arr);
+}
+
+function generateBossLoot(dungeon, diffKey, stage) {
+    const loot = [];
+    const adj = rollAdjForDungeon(dungeon.id, diffKey);
+    const did = dungeon.id;
+
+    if (diffKey === 'bronze') {
+        if (did === 8) { if (Math.random() < 0.10) loot.push(genItem(0, 'improved', false, adj)); }
+        else { loot.push(genItem(0, 'improved', false, adj)); }
+        return loot;
+    }
+    if (diffKey === 'silver') {
+        loot.push(genItem(0, 'rare', false, adj));
+        return loot;
+    }
+    if (diffKey === 'gold') {
+        if (did === 1 || did === 2 || did === 3) { 
+            loot.push(genItem(0, 'rare', false, adj));
+            if (Math.random() < 0.80) loot.push(genItem(0, 'rare', false, adj));
+            else loot.push(genItem(0, 'unique', false, adj));
+        } else if (did === 4) { 
+            loot.push(genItem(0, 'rare', false, adj));
+            if (Math.random() < 0.60) loot.push(genItem(0, 'rare', false, adj));
+            else loot.push(genItem(0, 'improved', false, adj));
+        } else if (did === 5) { 
+            loot.push(genItem(0, 'rare', false, adj));
+            if (Math.random() < 0.40) loot.push(genItem(0, 'rare', false, adj));
+            else loot.push(genItem(0, 'improved', false, adj));
+        } else if (did === 6) { 
+            if (stage === 2) { loot.push(genItem(0, 'unique', false, adj)); } 
+            else {
+                loot.push(genItem(0, 'rare', false, adj));
+                if (Math.random() < 0.50) loot.push(genItem(0, 'rare', false, adj));
+                else loot.push(genItem(0, 'improved', false, adj));
+            }
+        } else if (did === 7) { 
+            loot.push(genItem(0, 'rare', false, adj)); 
+            loot.push(genItem(0, 'rare', false, adj)); 
+        } else if (did === 8) { 
+            loot.push(genItem(0, 'rare', false, adj));
+            let r = Math.random();
+            if (r < 0.10) loot.push(genItem(0, 'unique', false, adj)); 
+            else if (r < 0.90) loot.push(genItem(0, 'rare', false, adj)); 
+            else loot.push(genItem(0, 'improved', false, adj)); 
+        }
+    }
+    
+    // Первое прохождение гарантирует улучшенный предмет
+    // (Сервер пока не знает S.done, поэтому добавим проверку, если сможешь передать флаг)
+    // if (C && C.firstClear) { loot.push(genItem(0, 'improved', false, adj)); }
+    
+    return loot;
+}
+
+module.exports = { 
+    DUNGEONS, 
+    generateBossLoot, 
+    genItem 
+};

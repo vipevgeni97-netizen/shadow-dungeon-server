@@ -16,23 +16,32 @@ io.on('connection', (socket) => {
     });
 
     socket.on('reconnect_player', (data) => {
-        socket.data.charId = data.charId;
-        socket.data.name = data.name;
-        
-        // При переподключении ищем игрока в группах и подписываем на комнату
-        for (const partyId in parties) {
-            const party = parties[partyId];
-            const member = party.members.find(m => m.id === data.charId);
-            if (member) {
-                member.socketId = socket.id;
-                member.offline = false;
-                socket.join(partyId); // ⚡ Подписываем на комнату
-                socket.emit('party_updated', party);
-                console.log(`[Реконнект] ${data.name} вошел в комнату ${partyId}`);
-                break;
+    socket.data.charId = data.charId;
+    socket.data.name = data.name;
+    console.log(`[Реконнект] Игрок ${data.name} (${data.charId}) привязан к сокету ${socket.id}`);
+    
+    for (const partyId in parties) {
+        const party = parties[partyId];
+        const member = party.members.find(m => m.id === data.charId);
+        if (member) {
+            member.socketId = socket.id;
+            member.offline = false;
+            socket.join(partyId); // Подписываем на комнату
+            socket.emit('party_updated', party);
+            console.log(`[Реконнект] ${data.name} вошел в комнату ${partyId}`);
+
+            // ⚡ ГЛАВНОЕ ИСПРАВЛЕНИЕ: Если группа уже в бою, сразу шлем сигнал!
+            if (party.status === 'in_progress') {
+                console.log(`[Реконнект] Группа ${partyId} уже в бою. Отправляем dungeon_started игроку ${data.name}`);
+                socket.emit('dungeon_started', { 
+                    enemies: party.enemies, 
+                    dungeonId: party.dungeonId 
+                });
             }
+            break;
         }
-    });
+    }
+});
 
     socket.on('create_party', (data) => {
         socket.data.charId = data.charId;

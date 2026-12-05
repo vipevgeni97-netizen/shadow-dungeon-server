@@ -1,6 +1,8 @@
+// server.js
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
+const { DUNGEONS, getRandomItem } = require('./gameData.js'); // ⚡ Импорт данных
 
 const app = express();
 const server = http.createServer(app);
@@ -22,23 +24,28 @@ io.on('connection', (socket) => {
             if (member) {
                 member.socketId = socket.id;
                 member.offline = false;
-                party.members.forEach(m => {
-                    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-                    if (s) io.to(s.id).emit('party_updated', party);
-                });
+                broadcastToParty(party, 'party_updated', party);
                 break;
             }
         }
     });
 
+    // ⚡ СОЗДАНИЕ ГРУППЫ
     socket.on('create_party', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
         const partyId = Math.random().toString(36).substring(2, 8).toUpperCase();
+        
         parties[partyId] = {
             id: partyId, leaderId: data.charId, leaderName: data.name,
-            members: [{ id: data.charId, socketId: socket.id, name: data.name, hp: data.hp, maxHp: data.maxHp, lvl: data.lvl, cls: data.cls, race: data.race, offline: false }],
-            status: 'waiting', dungeonId: data.dungeonId, difficulty: data.difficulty || 'bronze'
+            members: [{ 
+                id: data.charId, socketId: socket.id, name: data.name, 
+                hp: data.hp, maxHp: data.maxHp, lvl: data.lvl, 
+                cls: data.cls, race: data.race, atk: data.atk, def: data.def, crit: data.crit,
+                offline: false, dead: false
+            }],
+            status: 'waiting', dungeonId: data.dungeonId, difficulty: data.difficulty || 'bronze',
+            currentStage: 0, wave: 0, enemies: []
         };
         socket.join(partyId);
         socket.emit('party_created', parties[partyId]);
@@ -55,88 +62,110 @@ io.on('connection', (socket) => {
         const party = parties[data.partyId];
         if (party && party.status === 'waiting' && party.members.length < 5) {
             if (party.members.some(m => m.id === data.charId)) return socket.emit('error_msg', 'Вы уже в этой группе!');
-            party.members.push({ id: data.charId, socketId: socket.id, name: data.name, hp: data.hp, maxHp: data.maxHp, lvl: data.lvl, cls: data.cls, race: data.race, offline: false });
-            socket.join(data.partyId);
-            party.members.forEach(m => {
-                const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-                if (s) io.to(s.id).emit('party_updated', party);
+            party.members.push({ 
+                id: data.charId, socketId: socket.id, name: data.name, 
+                hp: data.hp, maxHp: data.maxHp, lvl: data.lvl, 
+                cls: data.cls, race: data.race, atk: data.atk, def: data.def, crit: data.crit,
+                offline: false, dead: false 
             });
+            socket.join(data.partyId);
+            broadcastToParty(party, 'party_updated', party);
             socket.emit('join_success', party);
         } else {
             socket.emit('error_msg', 'Группа не найдена или уже началась.');
         }
     });
 
-    // ⚡ СТАРТ БОЯ
+    // ⚡ СТАРТ ПОДЗЕМЕЛЬЯ
     socket.on('start_dungeon', (partyId) => {
         const party = parties[partyId];
         if (!party || party.leaderId !== socket.data.charId || party.status === 'in_progress') return;
 
         party.status = 'in_progress';
-        
-        party.enemies = [
-            { id: 0, name: 'Монстр 1', hp: 150, maxHp: 150, atk: 20, def: 5, icon: '👹', lvl: 1, dead: false },
-            { id: 1, name: 'Монстр 2', hp: 150, maxHp: 150, atk: 20, def: 5, icon: '👹', lvl: 1, dead: false },
-            { id: 2, name: 'Монстр 3', hp: 150, maxHp: 150, atk: 20, def: 5, icon: '👹', lvl: 1, dead: false }
-        ];
+        party.currentStage = 0;
+        party.wave = 0;
+        party.dungeonData = DUNGEONS.find(d => d.id === party.dungeonId) || DUNGEONS[0];
 
-        // Восстанавливаем хп игроков для боя
-        party.members.forEach(m => { m.hp = m.maxHp; m.dead = false; });
+        party.members.forEach(m => { m.hp = m.maxHp; m.dead = false; }); // Хил перед боем
 
-        party.members.forEach(m => {
-            const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-            if (s) io.to(s.id).emit('dungeon_started', { dungeonId: party.dungeonId, battleState: { foes: party.enemies, partyMembers: party.members } });
+        spawnWave(party);
+
+        broadcastToParty(party, 'dungeon_started', { 
+            dungeonId: party.dungeonId, 
+            battleState: { 
+                foes: party.enemies, 
+                partyMembers: party.members,
+                dungeonName: party.dungeonData.name,
+                wave: 1
+            } 
         });
 
         startEnemyTurnLoop(partyId);
     });
 
-    // ⚡ АТАКА ИГРОКА (С АВТО-ВЫБОРОМ ЖИВОЙ ЦЕЛИ)
+    // ⚡ АТАКА ИГРОКА
     socket.on('player_attack', (data) => {
         const party = parties[data.partyId];
         if (!party || party.status !== 'in_progress') return;
 
         const attacker = party.members.find(m => m.id === socket.data.charId);
-        let enemy = party.enemies.find(e => e.id === data.enemyId);
+        if (!attacker || attacker.dead) return;
 
-        // ⚡ ФИКС: Если монстр мертв или его нет, ищем первого живого
-        if (!enemy || enemy.hp <= 0) {
-            enemy = party.enemies.find(e => e.hp > 0);
-        }
+        let enemy = party.enemies.find(e => e.id === data.enemyId && e.hp > 0);
+        if (!enemy) enemy = party.enemies.find(e => e.hp > 0); 
+        if (!enemy) return;
 
-        // Если живых монстров нет — выходим
-        if (!attacker || !enemy) return;
-
-        let dmg = Math.max(1, Math.round((data.playerAtk || 10) * (0.85 + Math.random() * 0.3) - enemy.def * 0.5));
+        let dmg = Math.max(1, Math.round((data.playerAtk || 10) * (0.85 + Math.random() * 0.3) - enemy.def * 0.6));
         
-        const isCrit = Math.random() < 0.1;
-        if (isCrit) dmg = Math.floor(dmg * 1.5);
+        const isCrit = Math.random() < (attacker.crit || 0.05);
+        if (isCrit) dmg = Math.floor(dmg * 1.7);
 
         enemy.hp = Math.max(0, enemy.hp - dmg);
         if (enemy.hp === 0) enemy.dead = true;
 
-        // Рассылаем всем игрокам в группе
-        party.members.forEach(m => {
-            const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-            if (s) {
-                io.to(s.id).emit('enemy_hit', { 
-                    enemyId: enemy.id, 
-                    newHp: enemy.hp, 
-                    isDead: enemy.dead, 
-                    attackerName: attacker.name, 
-                    dmg: dmg, 
-                    isCrit: isCrit 
-                });
-            }
+        broadcastToParty(party, 'enemy_hit', { 
+            enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, 
+            attackerName: attacker.name, dmg: dmg, isCrit: isCrit 
         });
 
-        // Проверка на победу
-        if (party.enemies.every(e => e.hp <= 0)) {
-            party.status = 'finished';
-            party.members.forEach(m => {
-                const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-                if (s) io.to(s.id).emit('dungeon_finished');
-            });
+        if (enemy.dead) checkWaveCleared(party);
+    });
+
+    // ⚡ СКИЛЛЫ
+    socket.on('use_skill', (data) => {
+        const party = parties[data.partyId];
+        if (!party || party.status !== 'in_progress') return;
+
+        const attacker = party.members.find(m => m.id === socket.data.charId);
+        if (!attacker || attacker.dead) return;
+
+        let enemy = party.enemies.find(e => e.id === data.targetId && e.hp > 0);
+        if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
+        if (!enemy) return;
+
+        let dmg = Math.max(1, Math.round((data.playerAtk || 10) * 2.0 - enemy.def * 0.5));
+        
+        enemy.hp = Math.max(0, enemy.hp - dmg);
+        if (enemy.hp === 0) enemy.dead = true;
+
+        broadcastToParty(party, 'enemy_hit', { 
+            enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, 
+            attackerName: `${data.casterName} (Скилл)`, dmg: dmg, isCrit: false 
+        });
+
+        if (enemy.dead) checkWaveCleared(party);
+    });
+
+    // ⚡ СИНХРОНИЗАЦИЯ HP КЛИЕНТА (После зелий)
+    socket.on('sync_hp', (data) => {
+        for (const partyId in parties) {
+            const party = parties[partyId];
+            const member = party.members.find(m => m.id === socket.data.charId);
+            if (member) {
+                member.hp = data.hp;
+                broadcastToParty(party, 'party_updated', party);
+                break;
+            }
         }
     });
 
@@ -148,10 +177,7 @@ io.on('connection', (socket) => {
         if (party.members.length === 0) { delete parties[partyId]; }
         else {
             if (party.leaderId === socket.data.charId) { party.leaderId = party.members[0].id; party.leaderName = party.members[0].name; }
-            party.members.forEach(m => {
-                const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-                if (s) io.to(s.id).emit('party_updated', party);
-            });
+            broadcastToParty(party, 'party_updated', party);
         }
         socket.emit('left_success');
     });
@@ -162,15 +188,63 @@ io.on('connection', (socket) => {
             const me = party.members.find(m => m.id === socket.data.charId);
             if (!me) continue;
             me.offline = true;
-            party.members.forEach(m => {
-                const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-                if (s) io.to(s.id).emit('party_updated', party);
-            });
+            broadcastToParty(party, 'party_updated', party);
         }
     });
 });
 
-// ⚡ ХОД ВРАГОВ (Сервер сам бьет игроков)
+// ================= ЛОГИКА =================
+
+function spawnWave(party) {
+    const d = party.dungeonData;
+    const diffMult = party.difficulty === 'gold' ? 4 : (party.difficulty === 'silver' ? 2 : 1);
+    const waveDef = d.waves[party.wave] || { count: 3, note: 'Финальная волна' };
+    
+    party.enemies = [];
+    for (let i = 0; i < waveDef.count; i++) {
+        const mobTemplate = d.mobs[Math.floor(Math.random() * d.mobs.length)];
+        const mobIcon = d.micons[Math.floor(Math.random() * d.micons.length)];
+        
+        const hpMax = Math.floor((30 + 12 * d.mult) * 10 * diffMult);
+        const atk = Math.floor((7 + 2.2 * d.mult) * 2 * diffMult);
+
+        party.enemies.push({
+            id: Date.now() + Math.random(), name: mobTemplate, icon: mobIcon,
+            hp: hpMax, maxHp: hpMax, atk: atk, def: Math.floor(d.mult * 2 * diffMult),
+            lvl: party.members[0].lvl, dead: false
+        });
+    }
+
+    broadcastToParty(party, 'wave_spawned', { wave: party.wave + 1, enemies: party.enemies, note: waveDef.note });
+}
+
+function checkWaveCleared(party) {
+    if (party.enemies.every(e => e.hp <= 0)) {
+        party.wave++;
+        const d = party.dungeonData;
+        
+        if (party.wave >= (d.waves ? d.waves.length : 0)) {
+            spawnBoss(party);
+        } else {
+            setTimeout(() => spawnWave(party), 3000);
+        }
+    }
+}
+
+function spawnBoss(party) {
+    const d = party.dungeonData;
+    const hpMax = Math.floor((150 + 70 * d.mult) * 2.3 * 10);
+    
+    party.enemies = [{
+        id: Date.now() + Math.random(), name: d.boss, icon: d.bicon,
+        hp: hpMax, maxHp: hpMax, atk: Math.floor((12 + 5.5 * d.mult) * 1.55 * 2),
+        def: Math.floor((4 + 2.5 * d.mult) * 1.3), lvl: party.members[0].lvl + 3,
+        dead: false, boss: true
+    }];
+
+    broadcastToParty(party, 'boss_spawned', { boss: party.enemies[0] });
+}
+
 function startEnemyTurnLoop(partyId) {
     const party = parties[partyId];
     if (!party) return;
@@ -181,36 +255,42 @@ function startEnemyTurnLoop(partyId) {
         const aliveEnemies = party.enemies.filter(e => e.hp > 0);
         const alivePlayers = party.members.filter(m => !m.dead && m.hp > 0);
 
-        if (aliveEnemies.length === 0 || alivePlayers.length === 0) {
-            clearInterval(interval);
-            return;
-        }
+        if (aliveEnemies.length === 0 || alivePlayers.length === 0) return;
 
-        // Выбираем случайного врага и случайного игрока
         const enemy = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
         const target = alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
 
-        let dmg = Math.max(1, Math.round(enemy.atk * (0.8 + Math.random() * 0.4)));
+        let dmg = Math.max(1, Math.round(enemy.atk * (0.8 + Math.random() * 0.4) - (target.def || 0) * 0.5));
         target.hp = Math.max(0, target.hp - dmg);
-        const isDead = target.hp === 0;
-        if (isDead) target.dead = true;
+        
+        if (target.hp === 0) target.dead = true;
 
-        // Рассылаем игрокам
-        party.members.forEach(m => {
-            const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-            if (s) io.to(s.id).emit('player_hit', { targetId: target.id, newHp: target.hp, isDead: isDead, attackerName: enemy.name, dmg: dmg });
+        broadcastToParty(party, 'player_hit', { 
+            targetId: target.id, newHp: target.hp, isDead: target.dead, attackerName: enemy.name, dmg: dmg 
         });
 
-        // Если все умерли
-        if (alivePlayers.every(p => p.dead)) {
+        if (party.members.every(p => p.dead)) {
             party.status = 'finished';
-            party.members.forEach(m => {
-                const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-                if (s) io.to(s.id).emit('party_failed');
-            });
+            broadcastToParty(party, 'party_failed');
+            clearInterval(interval);
+        } else if (party.enemies.every(e => e.hp <= 0) && party.enemies.some(e => e.boss)) {
+            // ⚡ БОСС УБИТ - ВЫДАЕМ ЛУТ
+            party.status = 'finished';
+            const loot = [
+                getRandomItem(party.dungeonId, party.difficulty),
+                getRandomItem(party.dungeonId, party.difficulty)
+            ];
+            broadcastToParty(party, 'dungeon_finished', { loot: loot });
             clearInterval(interval);
         }
-    }, 4000); // Каждые 4 секунды
+    }, 4000);
+}
+
+function broadcastToParty(party, event, data) {
+    party.members.forEach(m => {
+        const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
+        if (s) io.to(s.id).emit(event, data);
+    });
 }
 
 const PORT = process.env.PORT || 3000;

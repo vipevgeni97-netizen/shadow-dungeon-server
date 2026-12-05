@@ -120,27 +120,24 @@ io.on('connection', (socket) => {
         }
     });
 
-    // 6. НАЧАЛО БОЯ
+   // 6. НАЧАЛО БОЯ
 socket.on('start_dungeon', (partyId) => {
     console.log(`[Бой] Запрос на старт для группы ${partyId}`);
     const party = parties[partyId];
     if (!party) return;
     
-    if (party.status === 'in_progress') {
-        console.log(`[Бой] Группа ${partyId} уже в бою.`);
-        return;
-    }
+    if (party.status === 'in_progress') return; // Защита от повторного запуска
 
     party.status = 'in_progress';
     
-    // Генерируем врагов
+    // ⚡ СЕРВЕР САМ СОЗДАЕТ ВРАГОВ
     party.enemies = [
-        { id: 0, name: 'Монстр 1', hp: 150, maxHp: 150, atk: 20, icon: '👹', lvl: 1 },
-        { id: 1, name: 'Монстр 2', hp: 150, maxHp: 150, atk: 20, icon: '👹', lvl: 1 },
-        { id: 2, name: 'Монстр 3', hp: 150, maxHp: 150, atk: 20, icon: '👹', lvl: 1 }
+        { id: 0, name: 'Монстр 1', hp: 150, maxHp: 150, atk: 20, def: 5, icon: '👹', lvl: 1, dead: false },
+        { id: 1, name: 'Монстр 2', hp: 150, maxHp: 150, atk: 20, def: 5, icon: '👹', lvl: 1, dead: false },
+        { id: 2, name: 'Монстр 3', hp: 150, maxHp: 150, atk: 20, def: 5, icon: '👹', lvl: 1, dead: false }
     ];
     
-    // ⚡ ОТПРАВЛЯЕМ battleState КАЖДОМУ УЧАСТНИКУ
+    // Отправляем данные КАЖДОМУ участнику
     party.members.forEach(member => {
         const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
         if (targetSocket) {
@@ -154,44 +151,43 @@ socket.on('start_dungeon', (partyId) => {
         }
     });
 });
+   // 7. АТАКА (СЕРВЕР САМ СЧИТАЕТ УРОН)
+socket.on('player_attack', (data) => {
+    console.log(`[Бой] Игрок ${socket.data.name} атакует ${data.enemyId}`);
+    const party = parties[data.partyId];
+    if (!party || party.status !== 'in_progress') return;
 
-    // 7. АТАКА ВРАГА
-    socket.on('attack', (data) => {
-        const party = parties[data.partyId];
-        if (party && party.status === 'in_progress') {
-            const enemy = party.enemies.find(e => e.id === data.enemyId);
-            if (enemy && enemy.hp > 0) {
-                enemy.hp -= data.dmg; 
-                if (enemy.hp < 0) enemy.hp = 0;
-                const isDead = enemy.hp === 0;
-                
-                // Рассылаем всем участникам
-                party.members.forEach(member => {
-                    const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
-                    if (targetSocket) {
-                        io.to(targetSocket.id).emit('enemy_damaged', { 
-                            enemyId: data.enemyId, 
-                            newHp: enemy.hp, 
-                            isDead: isDead,
-                            attacker: data.name, 
-                            dmg: data.dmg 
-                        });
-                    }
-                });
+    const attacker = party.members.find(m => m.id === socket.data.charId);
+    const enemy = party.enemies.find(e => e.id === data.enemyId);
+    
+    if (!attacker || !enemy || enemy.hp <= 0) return;
 
-                // Если все враги мертвы
-                if (party.enemies.every(e => e.hp === 0)) {
-                    party.status = 'finished';
-                    party.members.forEach(member => {
-                        const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
-                        if (targetSocket) {
-                            io.to(targetSocket.id).emit('dungeon_finished');
-                        }
-                    });
-                }
-            }
+    // ⚡ СЕРВЕР САМ СЧИТАЕТ УРОН
+    // (В будущем здесь нужно брать статы игрока из БД)
+    const attackerAtk = data.playerAtk || 20; // Берем атаку, переданную клиентом (пока так, для теста)
+    let dmg = Math.max(1, Math.round(attackerAtk * 1.5 - enemy.def * 0.5));
+    const isCrit = Math.random() < 0.1; // 10% крит
+    if (isCrit) dmg = Math.floor(dmg * 1.5);
+
+    // Вычитаем ХП
+    enemy.hp = Math.max(0, enemy.hp - dmg);
+    if (enemy.hp === 0) enemy.dead = true;
+
+    // Рассылаем всем игрокам результат
+    party.members.forEach(member => {
+        const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
+        if (targetSocket) {
+            io.to(targetSocket.id).emit('enemy_hit', {
+                enemyId: enemy.id,
+                newHp: enemy.hp,
+                isDead: enemy.dead,
+                attackerName: attacker.name,
+                dmg: dmg,
+                isCrit: isCrit
+            });
         }
     });
+});
 
     // 8. Выход из группы
     socket.on('leave_party', (partyId) => {

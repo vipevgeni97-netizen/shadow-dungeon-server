@@ -120,43 +120,40 @@ io.on('connection', (socket) => {
         }
     });
 
-    // 6. НАЧАЛО БОЯ (САМОЕ ВАЖНОЕ)
-    socket.on('start_dungeon', (partyId) => {
-        console.log(`[Бой] Запрос на старт для группы ${partyId}`);
-        const party = parties[partyId];
-        if (!party) return;
-        
-        // Защита от повторного запуска (чтобы не было бесконечного цикла)
-        if (party.status === 'in_progress') {
-            console.log(`[Бой] Группа ${partyId} уже в бою.`);
-            return;
-        }
+    // 6. НАЧАЛО БОЯ
+socket.on('start_dungeon', (partyId) => {
+    console.log(`[Бой] Запрос на старт для группы ${partyId}`);
+    const party = parties[partyId];
+    if (!party) return;
+    
+    if (party.status === 'in_progress') {
+        console.log(`[Бой] Группа ${partyId} уже в бою.`);
+        return;
+    }
 
-        party.status = 'in_progress';
-        
-        // Генерируем врагов на сервере
-        party.enemies = [
-            { id: 0, name: 'Монстр 1', hp: 150, maxHp: 150, atk: 20, icon: '👹', lvl: 1 },
-            { id: 1, name: 'Монстр 2', hp: 150, maxHp: 150, atk: 20, icon: '👹', lvl: 1 },
-            { id: 2, name: 'Монстр 3', hp: 150, maxHp: 150, atk: 20, icon: '👹', lvl: 1 }
-        ];
-        
-        // Отправляем данные КАЖДОМУ участнику группы
-        party.members.forEach(member => {
-            const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
-            if (targetSocket) {
-                console.log(`[Бой] Отправляем данные боя игроку ${member.name}`);
-                io.to(targetSocket.id).emit('dungeon_started', { 
-                    dungeonId: party.dungeonId,
-                    // Передаем врагов и состав группы, чтобы клиент мог отрисовать бой
-                    battleState: {
-                        foes: party.enemies,
-                        partyMembers: party.members
-                    }
-                });
-            }
-        });
+    party.status = 'in_progress';
+    
+    // Генерируем врагов
+    party.enemies = [
+        { id: 0, name: 'Монстр 1', hp: 150, maxHp: 150, atk: 20, icon: '👹', lvl: 1 },
+        { id: 1, name: 'Монстр 2', hp: 150, maxHp: 150, atk: 20, icon: '👹', lvl: 1 },
+        { id: 2, name: 'Монстр 3', hp: 150, maxHp: 150, atk: 20, icon: '👹', lvl: 1 }
+    ];
+    
+    // ⚡ ОТПРАВЛЯЕМ battleState КАЖДОМУ УЧАСТНИКУ
+    party.members.forEach(member => {
+        const targetSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === member.id);
+        if (targetSocket) {
+            io.to(targetSocket.id).emit('dungeon_started', { 
+                dungeonId: party.dungeonId,
+                battleState: {
+                    foes: party.enemies,
+                    partyMembers: party.members
+                }
+            });
+        }
     });
+});
 
     // 7. АТАКА ВРАГА
     socket.on('attack', (data) => {

@@ -126,7 +126,10 @@ function generateFinalLoot(party) {
     const diffKey = party.difficulty;
     const dm = diffKey === 'gold' ? 4 : (diffKey === 'silver' ? 2 : 1);
     
-    const gold = Math.floor((100 + d.id * 80 + party.members[0].lvl * 15) / 10 * dm);
+    // ⚡ Безопасное получение уровня
+    const leaderLvl = (party.members && party.members.length > 0 && party.members[0].lvl) ? party.members[0].lvl : 1;
+    
+    const gold = Math.floor((100 + d.id * 80 + leaderLvl * 15) / 10 * dm);
     const xp = Math.floor((120 + d.id * 100) * Math.max(1, dm * 0.7));
     
     const skullRange = d.skullRange || [2, 15];
@@ -149,7 +152,7 @@ function generateFinalLoot(party) {
         if (diffKey === 'silver') rarity = rand < 0.60 ? 'common' : 'improved';
         else if (diffKey === 'gold') rarity = rand < 0.70 ? 'improved' : 'rare';
         
-        const adjList = ADJ_BY_DUNGEON[d.id][diffKey] || ['Железный'];
+        const adjList = (ADJ_BY_DUNGEON[d.id] && ADJ_BY_DUNGEON[d.id][diffKey]) ? ADJ_BY_DUNGEON[d.id][diffKey] : ['Железный'];
         const adj = adjList[Math.floor(Math.random() * adjList.length)];
         items.push(genItem(0, rarity, false, adj));
     }
@@ -914,10 +917,11 @@ function spawnWave(party) {
 
 function checkWaveCleared(party) {
     if (party.status !== 'in_progress') return;
-    const allDead = party.enemies.every(e => e.hp <= 0 || e.dead);
+    
+    // ⚡ Проверяем, что ВСЕ враги мертвы
+    const allDead = party.enemies.every(e => e.hp <= 0 || e.dead || e.count <= 0);
     
     if (party.enemies.length > 0 && allDead) {
-        party.wave++;
         const d = party.dungeonData;
         
         if (party.bossPhase) {
@@ -953,6 +957,7 @@ function checkWaveCleared(party) {
             return;
         }
 
+        party.wave++;
         if (party.wave >= (d.waves ? d.waves.length : 0)) {
             spawnBoss(party);
         } else {

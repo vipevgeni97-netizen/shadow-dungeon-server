@@ -1,7 +1,7 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { DUNGEONS, generateBossLoot } = require('./gameData.js'); // ⚡ Проверьте название файла (gameData.js)
+const { DUNGEONS, generateBossLoot } = require('./gameData.js');
 
 const app = express();
 const server = http.createServer(app);
@@ -114,9 +114,16 @@ io.on('connection', (socket) => {
         startEnemyTurnLoop(partyId);
     });
 
-    // ⚡ ОБРАБОТКА АТАКИ ИГРОКА
+    // ⚡ ОБРАБОТКА АТАКИ ИГРОКА (Поиск группы по charId)
     socket.on('player_attack', (data) => {
-        const party = parties[data.partyId];
+        let party = null;
+        for (const pId in parties) {
+            if (parties[pId].members.some(m => m.id === socket.data.charId)) {
+                party = parties[pId];
+                break;
+            }
+        }
+        
         if (!party || party.status !== 'in_progress') return;
 
         const attacker = party.members.find(m => m.id === socket.data.charId);
@@ -137,6 +144,36 @@ io.on('connection', (socket) => {
         broadcastToParty(party, 'enemy_hit', { 
             enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, 
             attackerName: attacker.name, dmg: dmg, isCrit: isCrit 
+        });
+    });
+
+    // ⚡ ОБРАБОТКА СКИЛЛОВ (Поиск группы по charId)
+    socket.on('use_skill', (data) => {
+        let party = null;
+        for (const pId in parties) {
+            if (parties[pId].members.some(m => m.id === socket.data.charId)) {
+                party = parties[pId];
+                break;
+            }
+        }
+        
+        if (!party || party.status !== 'in_progress') return;
+
+        const attacker = party.members.find(m => m.id === socket.data.charId);
+        if (!attacker || attacker.dead) return;
+
+        let enemy = party.enemies.find(e => e.id === data.targetId && e.hp > 0);
+        if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
+        if (!enemy) return;
+
+        // Базовый урон скилла (х2 от атаки)
+        let dmg = Math.max(1, Math.round(data.playerAtk * 2.0 - enemy.def * 0.5));
+        enemy.hp = Math.max(0, enemy.hp - dmg);
+        if (enemy.hp === 0) enemy.dead = true;
+
+        broadcastToParty(party, 'enemy_hit', { 
+            enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, 
+            attackerName: `${data.casterName} (Скилл)`, dmg: dmg, isCrit: false 
         });
     });
 
@@ -217,7 +254,6 @@ function spawnBoss(party) {
         dead: false, boss: true
     }];
 
-    // ⚡ ВАЖНО: Включаем фазу босса
     party.bossPhase = true; 
     party.bossTurn = 0;
 
@@ -228,7 +264,6 @@ function startEnemyTurnLoop(partyId) {
     const party = parties[partyId];
     if (!party) return;
 
-    // Очищаем старый интервал, если он был
     if (party.enemyInterval) clearInterval(party.enemyInterval);
 
     party.enemyInterval = setInterval(() => {
@@ -255,7 +290,6 @@ function startEnemyTurnLoop(partyId) {
         // ⚡ 2. ПРОВЕРКА КОНЦА ВОЛНЫ ИЛИ БОЯ
         if (aliveEnemies.length === 0) {
             if (party.bossPhase) {
-                // Босс побежден - завершаем бой
                 party.status = 'finished';
                 const loot = generateBossLoot(party.dungeonData, party.difficulty, party.currentStage || 0);
                 const skullRange = party.dungeonData.skullRange || [2, 15];
@@ -264,7 +298,6 @@ function startEnemyTurnLoop(partyId) {
                 broadcastToParty(party, 'dungeon_finished', { loot: loot, skulls: skulls });
                 clearInterval(party.enemyInterval);
             } else {
-                // Волна зачищена - спавним следующую или босса
                 party.wave++;
                 if (party.wave >= (party.dungeonData.waves ? party.dungeonData.waves.length : 0)) {
                     spawnBoss(party);
@@ -275,7 +308,7 @@ function startEnemyTurnLoop(partyId) {
             return;
         }
 
-        if (alivePlayers.length === 0) return; // Ждем, пока кто-то воскреснет
+        if (alivePlayers.length === 0) return;
 
         // ⚡ 3. АТАКА ВРАГА
         const enemy = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
@@ -289,7 +322,6 @@ function startEnemyTurnLoop(partyId) {
             targetId: target.id, newHp: target.hp, isDead: target.dead, attackerName: enemy.name, dmg: dmg 
         });
 
-        // Проверка на поражение группы
         if (party.members.every(p => p.dead)) {
             party.status = 'finished';
             broadcastToParty(party, 'party_failed');

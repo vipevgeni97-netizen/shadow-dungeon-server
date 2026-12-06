@@ -661,13 +661,13 @@ io.on('connection', (socket) => {
         }
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
-        // ⚡ ФОРМУЛА УРОНА (Защита вычитается, минимум 1)
+        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА (Защита вычитается, минимум 1)
         const p = players[charId]; 
         let atkValue = p ? calcStats(p).atk : 10; 
         let critValue = p ? calcStats(p).crit : 0.05;
 
         let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
-        let dmg = Math.max(1, Math.round(baseDmg - enemy.def)); 
+        let dmg = Math.max(1, Math.round(baseDmg - enemy.def)); // ⚡ Вычитаем всю защиту моба, но не меньше 1
 
         const isCrit = Math.random() < critValue; 
         if (isCrit) dmg = Math.floor(dmg * 1.7);
@@ -752,7 +752,16 @@ io.on('connection', (socket) => {
         if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
         if (!enemy) return;
 
-        let dmg = Math.max(1, Math.round(st.atk * 2.0 - enemy.def)); // ⚡ Скилл тоже вычитает защиту, но не меньше 1
+        // ⚡ ПРИНУДИТЕЛЬНАЯ ФОРМУЛА ДЛЯ СКИЛЛА (Атака * 2, защита вычитается, минимум 1)
+        let dmg = Math.max(1, Math.round((st.atk * 2.0) - enemy.def)); 
+        
+        // Если скилл лечебный — хилим
+        if (data.heal) {
+            attacker.hp = Math.min(st.hpMax, attacker.hp + (st.hpMax * 0.4));
+            broadcastToParty(party, 'party_updated', party);
+            return; 
+        }
+
         enemy.hp = Math.max(0, enemy.hp - dmg);
 
         if (enemy.hp === 0 && enemy.count > 1) {

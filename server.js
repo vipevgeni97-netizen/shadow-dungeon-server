@@ -661,12 +661,13 @@ io.on('connection', (socket) => {
         }
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
-        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА (только статы, никаких уровней)
-        let atkValue = Number(data.playerAtk) || 10; 
-        let critValue = Number(data.crit) || 0.05;
+        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА
+        const p = players[charId]; 
+        let atkValue = p ? calcStats(p).atk : 10; 
+        let critValue = p ? calcStats(p).crit : 0.05;
 
         let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
-        let finalDmg = Math.max(1, Math.round(baseDmg - (enemy.def * 0.5))); // Вычитаем половину защиты моба
+        let finalDmg = Math.max(1, Math.round(baseDmg - (enemy.def * 0.5)));
 
         const isCrit = Math.random() < critValue; 
         if (isCrit) finalDmg = Math.floor(finalDmg * 1.7);

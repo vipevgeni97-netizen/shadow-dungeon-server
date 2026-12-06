@@ -143,7 +143,6 @@ io.on('connection', (socket) => {
         
         let p = players[socket.data.charId];
         
-        // ⚡ Если в памяти нет, грузим из БД
         if (!p && supabase) {
             try {
                 const { data } = await supabase.from('players').select('*').eq('char_id', socket.data.charId).single();
@@ -156,7 +155,6 @@ io.on('connection', (socket) => {
 
         if (!p) return socket.emit('craft_error', 'Профиль не найден. Перезайдите в игру.');
 
-        // ⚡ Ищем камень
         const stoneIdx = (p.inv || []).findIndex(x => x.name === 'Камень телепортации');
         if (stoneIdx === -1 && !p.hasTpStone) {
             return socket.emit('craft_error', 'У вас нет Камня телепортации! Купите в лавке.');
@@ -436,7 +434,6 @@ io.on('connection', (socket) => {
             socket.emit('party_updated', party);
             if (party.status === 'in_progress') socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
         } else {
-            // ⚡ УБРАЛИ ОТПРАВКУ left_success, ЧТОБЫ НЕ БЫЛО СПАМА
             console.log(`Игрок ${data.name} переподключился, но не в группе.`);
         }
     });
@@ -556,7 +553,12 @@ io.on('connection', (socket) => {
             broadcastToParty(party, 'system_msg', { text: `🩸 ${attacker.name} восстанавливает ${healAmt} HP!` });
         }
 
-        if (enemy.hp === 0 && !enemy.dead) {
+        // ⚡ ЛОГИКА УБИЙСТВА СТАКА
+        if (enemy.hp === 0 && enemy.count > 1) {
+            enemy.count--;
+            enemy.hp = enemy.maxHp;
+            broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
+        } else if (enemy.hp === 0 && enemy.count <= 1) {
             enemy.dead = true;
             if (enemy.bomber) {
                 let bDmg = Math.round((8 + 2 * party.dungeonId) * (1 + Math.random() * 0.4));
@@ -593,7 +595,11 @@ io.on('connection', (socket) => {
         let dmg = Math.max(1, Math.round(st.atk * 2.0 - enemy.def * 0.5));
         enemy.hp = Math.max(0, enemy.hp - dmg);
 
-        if (enemy.hp === 0 && !enemy.dead) {
+        if (enemy.hp === 0 && enemy.count > 1) {
+            enemy.count--;
+            enemy.hp = enemy.maxHp;
+            broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
+        } else if (enemy.hp === 0 && enemy.count <= 1) {
             enemy.dead = true;
             socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
         }
@@ -678,19 +684,36 @@ function spawnWave(party) {
             else if (rr < 0.8) spec = { name: 'Лич', icon: '💀', curse: true };
         }
 
-        const hpMax = Math.floor((30 + 12 * d.mult) * 10 * diffMult);
-        let atk = Math.floor((7 + 2.2 * d.mult) * 2 * diffMult);
+        const currentMult = (d.stages && d.stages[party.currentStage]) ? d.stages[party.currentStage].mult : d.mult;
+        const hpMax = Math.floor((30 + 12 * currentMult) * 10 * diffMult);
+        let atk = Math.floor((7 + 2.2 * currentMult) * 2 * diffMult);
         if (spec.archer) atk = Math.floor(atk * 1.5);
 
         party.enemies.push({
             id: Date.now() + Math.random(), name: spec.name, icon: spec.icon,
-            hp: hpMax, maxHp: hpMax, atk: atk, def: Math.floor(d.mult * 2 * diffMult),
+            hp: hpMax, maxHp: hpMax, atk: atk, def: Math.floor(currentMult * 2 * diffMult),
             lvl: party.members[0] ? (party.members[0].lvl || 1) : 1, dead: false,
-            gold: 10 + Math.floor(d.mult * 5), xp: 5 + Math.floor(d.mult * 2),
+            gold: 10 + Math.floor(currentMult * 5), xp: 5 + Math.floor(currentMult * 2),
             priest: spec.priest, slow: spec.slow, archer: spec.archer, thief: spec.thief, 
             bomber: spec.bomber, evasive: spec.evasive, necro: spec.necro, curse: spec.curse
         });
     }
+    
+    // ⚡ СТАКАНЬЕ МОБОВ
+    const seen = {};
+    const merged = [];
+    for (const f of party.enemies) {
+        const key = f.name;
+        if (seen[key] !== undefined) {
+            merged[seen[key]].count = (merged[seen[key]].count || 1) + 1;
+        } else {
+            seen[key] = merged.length;
+            f.count = f.count || 1;
+            merged.push(f);
+        }
+    }
+    party.enemies = merged;
+
     broadcastToParty(party, 'wave_spawned', { wave: party.wave + 1, enemies: party.enemies, note: waveDef.note });
 }
 
@@ -712,9 +735,11 @@ function spawnBoss(party) {
     if (party.status !== 'in_progress') return;
     const d = party.dungeonData;
     const diffMult = party.difficulty === 'gold' ? 4 : (party.difficulty === 'silver' ? 2 : 1);
-    const hpMax = Math.floor((150 + 70 * d.mult) * 2.3 * 10 * diffMult);
+    
+    const currentMult = (d.stages && d.stages[party.currentStage]) ? d.stages[party.currentStage].mult : d.mult;
+    const hpMax = Math.floor((150 + 70 * currentMult) * 2.3 * 10 * diffMult);
 
-    const stageData = d.stages && d.stages[party.currentStage] ? d.stages[party.currentStage] : null;
+    const stageData = d.stages ? d.stages[party.currentStage || 0] : null;
     const bossName = stageData ? stageData.boss : d.boss;
     const bossIcon = stageData ? stageData.bicon : d.bicon;
     
@@ -722,8 +747,8 @@ function spawnBoss(party) {
 
     party.enemies = [{
         id: Date.now() + Math.random(), name: bossName, icon: bossIcon,
-        hp: hpMax, maxHp: hpMax, atk: Math.floor((12 + 5.5 * d.mult) * 1.55 * 2 * diffMult),
-        def: Math.floor((4 + 2.5 * d.mult) * 1.3 * diffMult), lvl: (party.members[0] ? (party.members[0].lvl || 1) : 1) + 3,
+        hp: hpMax, maxHp: hpMax, atk: Math.floor((12 + 5.5 * currentMult) * 1.55 * 2 * diffMult),
+        def: Math.floor((4 + 2.5 * currentMult) * 1.3 * diffMult), lvl: (party.members[0] ? (party.members[0].lvl || 1) : 1) + 3,
         dead: false, boss: true, gold: 100, xp: 50
     }];
     party.bossPhase = true; 
@@ -743,7 +768,7 @@ function checkBossPhase(party, boss) {
             party.enemies.push({
                 id: Date.now() + Math.random() + i, name: 'Лавовый элементаль', icon: '🔥',
                 hp: Math.floor(boss.maxHp * 0.1), maxHp: Math.floor(boss.maxHp * 0.1), atk: Math.floor(boss.atk * 0.6), def: 10, lvl: boss.lvl, dead: false, bossminion: true,
-                gold: 20, xp: 10
+                gold: 20, xp: 10, count: 1
             });
         }
         broadcastToParty(party, 'wave_spawned', { wave: 'Босс', enemies: party.enemies, note: 'Повелитель Пламени неуязвим!' });
@@ -780,13 +805,24 @@ function startEnemyTurnLoop(partyId) {
         if (party.bossPhase && party.enemies[0] && !party.enemies[0].dead && party.enemies[0].name.includes('Жироклык')) {
             party.bossTurn = (party.bossTurn || 0) + 1;
             if (party.bossTurn % 3 === 0) {
-                for (let i = 0; i < 2; i++) {
-                    party.enemies.push({
-                        id: Date.now() + Math.random(), name: 'Крыса', icon: '🐀',
-                        hp: Math.floor(party.enemies[0].maxHp * 0.1), maxHp: Math.floor(party.enemies[0].maxHp * 0.1),
-                        atk: Math.floor(party.enemies[0].atk * 0.8), def: 5, lvl: party.enemies[0].lvl, dead: false, bossminion: true,
-                        gold: 5, xp: 2
-                    });
+                const bossMaxHp = party.enemies[0].maxHp;
+                const bossAtk = party.enemies[0].atk;
+                const bossLvl = party.enemies[0].lvl;
+                
+                const ratSpec = {
+                    id: Date.now() + Math.random(), name: 'Крыса', icon: '🐀',
+                    hp: Math.floor(bossMaxHp * 0.1), maxHp: Math.floor(bossMaxHp * 0.1),
+                    atk: Math.floor(bossAtk * 0.8), def: 5, lvl: bossLvl, dead: false, bossminion: true,
+                    gold: 5, xp: 2, count: 1
+                };
+                
+                // Ищем, есть ли уже крысы
+                const existingRat = party.enemies.find(e => e.name === 'Крыса' && !e.dead);
+                if (existingRat) {
+                    existingRat.count = (existingRat.count || 1) + 2;
+                } else {
+                    ratSpec.count = 2;
+                    party.enemies.push(ratSpec);
                 }
                 broadcastToParty(party, 'wave_spawned', { wave: 'Босс', enemies: party.enemies, note: 'Жироклык призывает стаю крыс!' });
             }

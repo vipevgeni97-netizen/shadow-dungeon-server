@@ -104,7 +104,6 @@ io.on('connection', (socket) => {
         startEnemyTurnLoop(partyId);
     });
 
-    // ⚡ АТАКА
     socket.on('player_attack', (data) => {
         let party = null;
         for (const pId in parties) {
@@ -135,10 +134,9 @@ io.on('connection', (socket) => {
             attackerName: attacker.name, dmg: dmg, isCrit: isCrit 
         });
 
-        if (enemy.dead) checkWaveCleared(party);
+        checkWaveCleared(party);
     });
 
-    // ⚡ СКИЛЛЫ
     socket.on('use_skill', (data) => {
         let party = null;
         for (const pId in parties) {
@@ -166,7 +164,7 @@ io.on('connection', (socket) => {
             attackerName: `${data.casterName} (Скилл)`, dmg: dmg, isCrit: false 
         });
 
-        if (enemy.dead) checkWaveCleared(party);
+        checkWaveCleared(party);
     });
 
     socket.on('sync_hp', (data) => {
@@ -210,8 +208,6 @@ io.on('connection', (socket) => {
 
 function spawnWave(party) {
     if (party.status !== 'in_progress') return;
-    
-    console.log(`🌊 СПАВН ВОЛНЫ ${party.wave} для группы ${party.id}`);
     const d = party.dungeonData;
     const diffMult = party.difficulty === 'gold' ? 4 : (party.difficulty === 'silver' ? 2 : 1);
     const waveDef = d.waves[party.wave] || { count: 3, note: 'Финальная волна' };
@@ -227,30 +223,25 @@ function spawnWave(party) {
         party.enemies.push({
             id: Date.now() + Math.random(), name: mobTemplate, icon: mobIcon,
             hp: hpMax, maxHp: hpMax, atk: atk, def: Math.floor(d.mult * 2 * diffMult),
-            lvl: party.members[0] ? (party.members[0].lvl || 1) : 1, dead: false
+            lvl: party.members[0] ? (party.members[0].lvl || 1) : 1, dead: false,
+            gold: 10 + Math.floor(d.mult * 5), xp: 5 + Math.floor(d.mult * 2)
         });
     }
-
+    console.log(`🌊 Волна ${party.wave + 1} заспавнена в ${party.id}`);
     broadcastToParty(party, 'wave_spawned', { wave: party.wave + 1, enemies: party.enemies, note: waveDef.note });
 }
 
 function checkWaveCleared(party) {
     if (party.status !== 'in_progress') return;
     
-    // ⚡ Более надежная проверка: монстр мертв, если hp <= 0 ИЛИ стоит флаг dead
     const allDead = party.enemies.every(e => e.hp <= 0 || e.dead);
-    
-    console.log(`🔍 Проверка волны ${party.wave}. Все мертвы: ${allDead}, Врагов: ${party.enemies.length}`);
-
     if (party.enemies.length > 0 && allDead) {
         party.wave++;
         const d = party.dungeonData;
 
         if (party.wave >= (d.waves ? d.waves.length : 0)) {
-            console.log(`👑 Волны кончились, спавн БОССА`);
             spawnBoss(party);
         } else {
-            console.log(`⏳ Ожидание спавна следующей волны (3 сек)...`);
             setTimeout(() => spawnWave(party), 3000);
         }
     }
@@ -304,6 +295,8 @@ function startEnemyTurnLoop(partyId) {
             party.status = 'finished';
             broadcastToParty(party, 'party_failed');
             clearInterval(party.enemyInterval);
+        } else {
+            checkWaveCleared(party); // Проверяем, не добил ли монстров кто-то (если они умерли от ДОТ, например)
         }
     }, 4000);
 }

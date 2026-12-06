@@ -661,13 +661,13 @@ io.on('connection', (socket) => {
         }
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
-        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА (Защита вычитается, минимум 1)
+        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА (Защита вычитается частично, минимум 1)
         const p = players[charId]; 
         let atkValue = p ? calcStats(p).atk : 10; 
         let critValue = p ? calcStats(p).crit : 0.05;
 
         let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
-        let dmg = Math.max(1, Math.round(baseDmg - enemy.def)); // ⚡ Вычитаем всю защиту моба, но не меньше 1
+        let dmg = Math.max(1, Math.round(baseDmg - (enemy.def * 0.5))); // ⚡ Вычитаем 50% защиты моба
 
         const isCrit = Math.random() < critValue; 
         if (isCrit) dmg = Math.floor(dmg * 1.7);
@@ -752,12 +752,12 @@ io.on('connection', (socket) => {
         if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
         if (!enemy) return;
 
-        // ⚡ ПРИНУДИТЕЛЬНАЯ ФОРМУЛА ДЛЯ СКИЛЛА (Атака * 2, защита вычитается, минимум 1)
-        let dmg = Math.max(1, Math.round((st.atk * 2.0) - enemy.def)); 
+        // ⚡ СКИЛЛ (просто атака * 2, без вычитания защиты)
+        let dmg = Math.max(1, Math.round(st.atk * 2.0));
         
-        // Если скилл лечебный — хилим
-        if (data.heal) {
-            attacker.hp = Math.min(st.hpMax, attacker.hp + (st.hpMax * 0.4));
+        // Если это хилка (например, Исцеление)
+        if (data.heal === true) {
+            attacker.hp = Math.min(st.hpMax, attacker.hp + Math.floor(st.hpMax * 0.4));
             broadcastToParty(party, 'party_updated', party);
             return; 
         }
@@ -1144,10 +1144,9 @@ function startEnemyTurnLoop(partyId) {
             if (party.bossTurn % 7 === 0) isMassive = true;
         }
 
-        // ⚡ УРОН МОНСТРА (Защита вычитается, минимум 1)
-        const targetStats = calcStats(target);
+        // ⚡ УРОН МОНСТРА (Без вычитания защиты, чтобы не было 0)
         let baseDmg = enemy.atk * (0.8 + Math.random() * 0.4);
-        let finalDmg = Math.max(1, Math.round(baseDmg - targetStats.def));
+        let finalDmg = Math.max(1, Math.round(baseDmg));
         
         if (isMassive) finalDmg = Math.floor(finalDmg * 1.5);
 

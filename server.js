@@ -2,12 +2,64 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const { DUNGEONS, generateBossLoot } = require('./gameData.js');
+const { createClient } = require('@supabase/supabase-js'); // ⚡ Подключаем Supabase
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
 
+// ⚡ Инициализация Supabase (берет ключи из настроек Render)
+const supabaseUrl = process.env.SUPABASE_URL; 
+const supabaseKey = process.env.SUPABASE_KEY;
+const supabase = createClient(supabaseUrl, supabaseKey);
+
 const parties = {};
+
+// ⚡ ФУНКЦИЯ СОХРАНЕНИЯ В БАЗУ
+async function saveToDB() {
+    if (!supabase) return;
+    try {
+        const partiesArray = Object.values(parties);
+        if (partiesArray.length === 0) return;
+        
+        for (const p of partiesArray) {
+            await supabase.from('active_parties').upsert({ id: p.id, data: p });
+        }
+        console.log(`💾 Данные (${partiesArray.length} групп) сохранены в БД`);
+    } catch (e) {
+        console.error('❌ Ошибка сохранения в БД:', e.message);
+    }
+}
+
+// ⚡ ФУНКЦИЯ ЗАГРУЗКИ ИЗ БАЗЫ ПРИ СТАРТЕ
+async function loadFromDB() {
+    if (!supabase) return;
+    try {
+        const { data, error } = await supabase.from('active_parties').select('*');
+        if (error) throw error;
+        
+        data.forEach(row => {
+            parties[row.id] = row.data;
+        });
+        console.log(`📦 Загружено ${data.length} групп из БД при старте.`);
+        
+        for (const pId in parties) {
+            if (parties[pId].status === 'in_progress') {
+                startEnemyTurnLoop(pId);
+                console.log(`🔄 Возобновлен бой в группе ${pId}`);
+            }
+        }
+    } catch (e) {
+        console.error('❌ Ошибка загрузки из БД:', e.message);
+    }
+}
+
+// Запускаем загрузку при старте сервера
+loadFromDB();
+
+// Автосохранение каждые 10 секунд
+setInterval(saveToDB, 10000);
+
 
 io.on('connection', (socket) => {
     console.log('🔌 Игрок подключился:', socket.id);
@@ -40,7 +92,6 @@ io.on('connection', (socket) => {
                 });
             }
         } else {
-            // ⚡ Если сервер перезапустился, группы нет
             socket.emit('left_success');
         }
     });
@@ -64,6 +115,7 @@ io.on('connection', (socket) => {
         };
         socket.join(partyId);
         socket.emit('party_created', parties[partyId]);
+        saveToDB();
     });
 
     socket.on('get_parties', () => {
@@ -87,6 +139,7 @@ io.on('connection', (socket) => {
             socket.join(data.partyId);
             broadcastToParty(party, 'party_updated', party);
             socket.emit('join_success', party);
+            saveToDB();
         } else {
             socket.emit('error_msg', 'Группа не найдена или уже началась.');
         }
@@ -118,6 +171,7 @@ io.on('connection', (socket) => {
         });
 
         startEnemyTurnLoop(partyId);
+        saveToDB();
     });
 
     socket.on('request_battle_state', () => {
@@ -130,7 +184,7 @@ io.on('connection', (socket) => {
         }
 
         if (!party || party.status !== 'in_progress') {
-            socket.emit('party_lost'); // ⚡ Сообщаем клиенту, что бой потерян
+            socket.emit('party_lost'); 
             return;
         }
         
@@ -150,7 +204,7 @@ io.on('connection', (socket) => {
         }
 
         if (!party || party.status !== 'in_progress') {
-            socket.emit('party_lost'); // ⚡ Если сервер перезапустился
+            socket.emit('party_lost'); 
             return;
         }
 
@@ -160,10 +214,7 @@ io.on('connection', (socket) => {
         let enemy = party.enemies.find(e => e.id === data.enemyId && e.hp > 0);
         if (!enemy) enemy = party.enemies.find(e => e.hp > 0); 
         
-        if (!enemy) {
-            // ⚡ Если монстров нет (пауза перед новой волной), ничего не делаем, но не зависаем
-            return; 
-        }
+        if (!enemy) return; 
 
         let dmg = Math.max(1, Math.round((data.playerAtk || 10) * (0.85 + Math.random() * 0.3) - enemy.def * 0.6));
         const isCrit = Math.random() < (attacker.crit || 0.05);
@@ -231,10 +282,14 @@ io.on('connection', (socket) => {
         if (!party) { socket.emit('left_success'); return; }
         party.members = party.members.filter(m => m.id !== socket.data.charId);
         socket.leave(partyId);
-        if (party.members.length === 0) { delete parties[partyId]; }
+        if (party.members.length === 0) { 
+            delete parties[partyId]; 
+            supabase.from('active_parties').delete().eq('id', partyId).then(); 
+        }
         else {
             if (party.leaderId === socket.data.charId) { party.leaderId = party.members[0].id; party.leaderName = party.members[0].name; }
             broadcastToParty(party, 'party_updated', party);
+            saveToDB();
         }
         socket.emit('left_success');
     });
@@ -274,6 +329,7 @@ function spawnWave(party) {
         });
     }
     broadcastToParty(party, 'wave_spawned', { wave: party.wave + 1, enemies: party.enemies, note: waveDef.note });
+    saveToDB();
 }
 
 function checkWaveCleared(party) {
@@ -287,6 +343,7 @@ function checkWaveCleared(party) {
         if (party.wave >= (d.waves ? d.waves.length : 0)) {
             spawnBoss(party);
         } else {
+            saveToDB();
             setTimeout(() => spawnWave(party), 3000);
         }
     }
@@ -309,6 +366,7 @@ function spawnBoss(party) {
     party.bossTurn = 0;
 
     broadcastToParty(party, 'boss_spawned', { boss: party.enemies[0] });
+    saveToDB();
 }
 
 function startEnemyTurnLoop(partyId) {
@@ -340,6 +398,7 @@ function startEnemyTurnLoop(partyId) {
             party.status = 'finished';
             broadcastToParty(party, 'party_failed');
             clearInterval(party.enemyInterval);
+            supabase.from('active_parties').delete().eq('id', partyId).then();
         } else {
             checkWaveCleared(party); 
         }

@@ -1,7 +1,6 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-// ⚡ Импортируем все данные, включая Мастерскую
 const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA } = require('./gameData.js');
 const { createClient } = require('@supabase/supabase-js'); 
 
@@ -14,56 +13,54 @@ const supabaseKey = process.env.SUPABASE_KEY;
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const parties = {};
-const players = {}; // ⚡ Память сервера для профилей
-const activeCrafts = {}; // ⚡ Память для Кузницы
-const activeWorkshop = {}; // ⚡ Память для Мастерской
+const players = {}; 
+const activeCrafts = {}; 
+const activeWorkshop = {}; 
+const auctionLots = {}; // ⚡ Память для лотов аукциона
 
-// --- СОХРАНЕНИЕ ГРУПП (БОЕВ) ---
-async function savePartiesToDB() {
+// --- ЗАГРУЗКА / СОХРАНЕНИЕ В БАЗУ ---
+
+async function loadAllDataFromDB() {
     if (!supabase) return;
     try {
-        const partiesArray = Object.values(parties);
-        if (partiesArray.length === 0) return;
-        for (const p of partiesArray) {
-            if (p && p.id) await supabase.from('active_parties').upsert({ id: p.id, data: p });
-        }
-    } catch (e) {
-        console.error('❌ Ошибка сохранения групп:', e.message);
-    }
-}
+        // Загружаем бои
+        const { data: partiesData } = await supabase.from('active_parties').select('*');
+        partiesData?.forEach(row => { if (row.data && row.data.id) parties[row.id] = row.data; });
+        console.log(`📦 Загружено ${partiesData?.length || 0} активных боев.`);
+        
+        // Загружаем аукцион
+        const { data: lotsData } = await supabase.from('auction_lots').select('*');
+        lotsData?.forEach(row => { if (row.data) auctionLots[row.id] = row.data; });
+        console.log(`📦 Загружено ${lotsData?.length || 0} лотов аукциона.`);
 
-async function loadPartiesFromDB() {
-    if (!supabase) return;
-    try {
-        const { data, error } = await supabase.from('active_parties').select('*');
-        if (error) throw error;
-        let loadedCount = 0;
-        data.forEach(row => {
-            if (row.data && row.data.id) {
-                parties[row.id] = row.data;
-                loadedCount++;
-            }
-        });
-        console.log(`📦 Загружено ${loadedCount} активных боев.`);
+        // Запускаем таймеры для боев
         for (const pId in parties) {
-            if (parties[pId] && parties[pId].status === 'in_progress') {
-                startEnemyTurnLoop(pId);
-            }
+            if (parties[pId] && parties[pId].status === 'in_progress') startEnemyTurnLoop(pId);
         }
     } catch (e) {
-        console.error('❌ Ошибка загрузки групп:', e.message);
+        console.error('❌ Ошибка загрузки из БД:', e.message);
     }
 }
-loadPartiesFromDB();
-setInterval(savePartiesToDB, 10000);
+loadAllDataFromDB();
+
+// Автосохранение
+setInterval(async () => {
+    if (!supabase) return;
+    try {
+        const pArray = Object.values(parties);
+        for (const p of pArray) { if (p && p.id) await supabase.from('active_parties').upsert({ id: p.id, data: p }); }
+        
+        const lArray = Object.values(auctionLots);
+        for (const l of lArray) { await supabase.from('auction_lots').upsert({ id: l.id, data: l }); }
+    } catch (e) {}
+}, 10000);
 
 io.on('connection', (socket) => {
     console.log('🔌 Игрок подключился:', socket.id);
 
     socket.on('set_char_id', (charId) => { socket.data.charId = charId; });
 
-    // ================= ПРОФИЛЬ ИГРОКА =================
-
+    // ================= ПРОФИЛЬ =================
     socket.on('load_player', async (charId) => {
         if (!supabase) return;
         try {
@@ -74,35 +71,24 @@ io.on('connection', (socket) => {
             } else {
                 socket.emit('player_loaded', null); 
             }
-        } catch (e) {
-            socket.emit('player_loaded', null);
-        }
+        } catch (e) { socket.emit('player_loaded', null); }
     });
 
     socket.on('save_player', async (playerData) => {
         if (!supabase || !playerData || !playerData.charId) return;
         players[playerData.charId] = playerData; 
-        try {
-            await supabase.from('players').upsert({ char_id: playerData.charId, data: playerData });
-        } catch (e) {
-            console.error('❌ Ошибка сохранения профиля:', e.message);
-        }
+        try { await supabase.from('players').upsert({ char_id: playerData.charId, data: playerData }); } catch (e) {}
     });
 
-    // ================= КУЗНИЦА (КРАФТ АРТЕФАКТОВ) =================
-
+    // ================= КУЗНИЦА =================
     socket.on('start_craft', (data) => {
         const charId = socket.data.charId;
         const p = players[charId];
-        if (!p) return socket.emit('craft_error', 'Профиль не найден на сервере!');
-
-        if (activeCrafts[charId]) {
-            return socket.emit('craft_error', 'Вы уже что-то крафтите в Кузнице!');
-        }
+        if (!p) return socket.emit('craft_error', 'Профиль не найден!');
+        if (activeCrafts[charId]) return socket.emit('craft_error', 'Вы уже что-то крафтите!');
 
         const { prefix, type, name } = data;
         let cost = {};
-        
         if(prefix === 'blood') cost = { platinum_ingot:100, iron_ingot:200, copper_ingot:200, skull:2000, scrap:1500, dust:1500, stone_blood:200 };
         else if(prefix === 'dark') cost = { copper_ingot:100, skull:800, scrap:400, stone_dark:200 };
         else if(prefix === 'light') cost = { copper_ingot:120, skull:900, dust:800, stone_light:200 };
@@ -111,45 +97,28 @@ io.on('connection', (socket) => {
         else if(prefix === 'storm') cost = { iron_ingot:200, copper_ingot:150, skull:1400, scrap:700, dust:500, stone_storm:200 };
 
         let missing = false;
-        for (let mat in cost) {
-            if ((p.materials[mat] || 0) < cost[mat]) missing = true;
-        }
+        for (let mat in cost) { if ((p.materials[mat] || 0) < cost[mat]) missing = true; }
         if (missing) return socket.emit('craft_error', 'Не хватает ресурсов!');
+        for (let mat in cost) { p.materials[mat] -= cost[mat]; }
 
-        for (let mat in cost) {
-            p.materials[mat] -= cost[mat];
-        }
-
-        const CRAFT_TIME = 3600000; // 1 час
-        const endTime = Date.now() + CRAFT_TIME; 
-        activeCrafts[charId] = { prefix, type, name, endTime };
+        const CRAFT_TIME = 3600000; 
+        activeCrafts[charId] = { prefix, type, name, endTime: Date.now() + CRAFT_TIME };
 
         socket.emit('save_player', p); 
-        socket.emit('craft_started', { key: prefix + '_' + type, endTime });
+        socket.emit('craft_started', { key: prefix + '_' + type, endTime: activeCrafts[charId].endTime });
         
         setTimeout(() => {
             if (!activeCrafts[charId]) return;
             const craft = activeCrafts[charId];
+            let adjName = craft.prefix === 'blood' ? 'Кровавый' : craft.prefix === 'dark' ? 'Тёмный' : craft.prefix === 'light' ? 'Светлый' : craft.prefix === 'fire' ? 'Огненный' : craft.prefix === 'ice' ? 'Ледяной' : 'Грозовой';
             
-            let adjName = '';
-            if (craft.prefix === 'blood') adjName = 'Кровавый';
-            else if (craft.prefix === 'dark') adjName = 'Тёмный';
-            else if (craft.prefix === 'light') adjName = 'Светлый';
-            else if (craft.prefix === 'fire') adjName = 'Огненный';
-            else if (craft.prefix === 'ice') adjName = 'Ледяной';
-            else if (craft.prefix === 'storm') adjName = 'Грозовой';
-
             const it = genItem(0, 'unique', false, adjName, craft.type);
             it.name = craft.name + ' +0';
             it.img = `${craft.prefix}_${craft.type}.png`;
-            
             if(craft.prefix === 'blood') {
-                it.atk = Math.ceil((it.atk||0) * 1.5);
-                it.def = Math.ceil((it.def||0) * 1.5);
-                it.hp  = Math.ceil((it.hp ||0) * 1.5);
-                if(it.luck) it.luck = Math.ceil(it.luck * 1.5);
+                it.atk = Math.ceil((it.atk||0) * 1.5); it.def = Math.ceil((it.def||0) * 1.5);
+                it.hp = Math.ceil((it.hp ||0) * 1.5); if(it.luck) it.luck = Math.ceil(it.luck * 1.5);
             }
-
             if (players[charId]) {
                 if (!players[charId].inv) players[charId].inv = [];
                 players[charId].inv.push(it);
@@ -160,13 +129,12 @@ io.on('connection', (socket) => {
         }, CRAFT_TIME);
     });
 
-    // ================= МАСТЕРСКАЯ (ДОБЫЧА И КРАФТ) =================
-
+    // ================= МАСТЕРСКАЯ =================
     socket.on('start_workshop', (data) => {
         const charId = socket.data.charId;
         const p = players[charId];
         if (!p) return socket.emit('craft_error', 'Профиль не найден!');
-        if (activeWorkshop[charId]) return socket.emit('craft_error', 'Вы уже заняты делом в Мастерской!');
+        if (activeWorkshop[charId]) return socket.emit('craft_error', 'Вы уже заняты в Мастерской!');
 
         const { prof, itemId, queueCount } = data;
         const isGathering = GATHERING_DATA[prof] !== undefined;
@@ -179,18 +147,15 @@ io.on('connection', (socket) => {
             for (let mat in item.mats) {
                 const needed = item.mats[mat] * queueCount;
                 let have = p.materials[mat] || 0;
-                
                 if (mat === 'potion_hp') have = p.pot.hp || 0;
                 else if (mat === 'potion_mp') have = p.pot.mp || 0;
                 else if (['eye','wing','horn'].includes(mat)) {
                     const invItem = (p.inv||[]).find(x => x.name === (mat==='eye'?'Глаз монстра':mat==='wing'?'Крыло монстра':'Рог монстра'));
                     have = invItem ? invItem.count : 0;
                 }
-                
                 if (have < needed) missing = true;
             }
             if (missing) return socket.emit('craft_error', 'Не хватает ресурсов!');
-
             for (let mat in item.mats) {
                 const needed = item.mats[mat] * queueCount;
                 if (mat === 'potion_hp') p.pot.hp -= needed;
@@ -209,11 +174,9 @@ io.on('connection', (socket) => {
             }
         }
 
-        const endTime = Date.now() + (item.timeSec * 1000);
-        activeWorkshop[charId] = { prof, itemId, queueCount, endTime, isGathering };
-
+        activeWorkshop[charId] = { prof, itemId, queueCount, endTime: Date.now() + (item.timeSec * 1000), isGathering };
         socket.emit('save_player', p);
-        socket.emit('workshop_started', { prof, itemId, endTime, queueCount });
+        socket.emit('workshop_started', { prof, itemId, endTime: activeWorkshop[charId].endTime, queueCount });
 
         setTimeout(() => {
             if (!activeWorkshop[charId]) return;
@@ -248,17 +211,69 @@ io.on('connection', (socket) => {
         socket.emit('workshop_canceled');
     });
 
-    // ================= ГРУППЫ И БОЙ =================
+    // ================= АУКЦИОН =================
+    socket.on('get_auction_lots', () => {
+        socket.emit('auction_data', Object.values(auctionLots));
+    });
 
+    socket.on('buy_lot', (lotId) => {
+        const charId = socket.data.charId;
+        const p = players[charId];
+        const lot = auctionLots[lotId];
+        
+        if (!lot) return socket.emit('craft_error', 'Лот не найден!');
+        if (!p) return socket.emit('craft_error', 'Профиль не найден!');
+        if (p.silver < lot.price) return socket.emit('craft_error', 'Не хватает серебра!');
+
+        p.silver -= lot.price;
+        if (lot.type === 'item') {
+            if (!p.inv) p.inv = [];
+            p.inv.push(lot.item);
+        } else {
+            if (!p.materials) p.materials = {};
+            p.materials[lot.matKey] = (p.materials[lot.matKey] || 0) + lot.qty;
+        }
+
+        delete auctionLots[lotId];
+        supabase.from('auction_lots').delete().eq('id', lotId).then();
+
+        socket.emit('lot_bought', { lotId, item: lot.item, matKey: lot.matKey, qty: lot.qty, price: lot.price });
+        socket.emit('save_player', p);
+    });
+
+    socket.on('create_lot', (data) => {
+        const charId = socket.data.charId;
+        const p = players[charId];
+        if (!p) return;
+
+        const { type, itemIndex, matKey, qty, price } = data;
+        const lotId = 'lot_' + Date.now() + Math.floor(Math.random()*1000);
+        let lot = { id: lotId, price, seller: p.name, type, expire: Date.now() + 86400000 };
+
+        if (type === 'item') {
+            const it = p.inv[itemIndex];
+            if (!it) return;
+            lot.item = it;
+            p.inv.splice(itemIndex, 1);
+        } else {
+            if ((p.materials[matKey] || 0) < qty) return;
+            lot.matKey = matKey;
+            lot.qty = qty;
+            p.materials[matKey] -= qty;
+        }
+
+        auctionLots[lotId] = lot;
+        socket.emit('lot_created', lot);
+        socket.emit('save_player', p);
+    });
+
+    // ================= ГРУППЫ И БОЙ =================
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
         let party = null;
         for (const pId in parties) {
-            if (parties[pId].members.some(m => m.id === data.charId)) {
-                party = parties[pId];
-                break;
-            }
+            if (parties[pId].members.some(m => m.id === data.charId)) { party = parties[pId]; break; }
         }
         if (party) {
             const member = party.members.find(m => m.id === data.charId);
@@ -266,9 +281,7 @@ io.on('connection', (socket) => {
             member.offline = false;
             socket.join(party.id);
             socket.emit('party_updated', party);
-            if (party.status === 'in_progress') {
-                socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
-            }
+            if (party.status === 'in_progress') socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
         } else {
             socket.emit('left_success');
         }
@@ -285,20 +298,17 @@ io.on('connection', (socket) => {
                 id: data.charId, socketId: socket.id, name: data.name, 
                 hp: data.hp, maxHp: data.maxHp, lvl: data.lvl, 
                 cls: data.cls, race: data.race, stats: data.stats || {},
-                equip: data.equip || {}, 
-                offline: false, dead: false, shadowBuff: false
+                equip: data.equip || {}, offline: false, dead: false, shadowBuff: false
             }],
             status: 'waiting', dungeonId: data.dungeonId, difficulty: data.difficulty || 'bronze',
             currentStage: 0, wave: 0, enemies: [], bossPhase: false, bossTurn: 0, healBoss: false
         };
         socket.join(partyId);
         socket.emit('party_created', parties[partyId]);
-        savePartiesToDB();
     });
 
     socket.on('get_parties', () => {
-        const openParties = Object.values(parties).filter(p => p.status === 'waiting' && p.members.length < 5);
-        socket.emit('parties_list', openParties);
+        socket.emit('parties_list', Object.values(parties).filter(p => p.status === 'waiting' && p.members.length < 5));
     });
 
     socket.on('join_party', (data) => {
@@ -306,18 +316,14 @@ io.on('connection', (socket) => {
         socket.data.name = data.name;
         const party = parties[data.partyId];
         if (party && party.status === 'waiting' && party.members.length < 5) {
-            if (party.members.some(m => m.id === data.charId)) return socket.emit('error_msg', 'Вы уже в этой группе!');
+            if (party.members.some(m => m.id === data.charId)) return socket.emit('error_msg', 'Вы уже в группе!');
             party.members.push({ 
-                id: data.charId, socketId: socket.id, name: data.name, 
-                hp: data.hp, maxHp: data.maxHp, lvl: data.lvl, 
-                cls: data.cls, race: data.race, stats: data.stats || {}, 
-                equip: data.equip || {}, 
-                offline: false, dead: false, shadowBuff: false
+                id: data.charId, socketId: socket.id, name: data.name, hp: data.hp, maxHp: data.maxHp, lvl: data.lvl, 
+                cls: data.cls, race: data.race, stats: data.stats || {}, equip: data.equip || {}, offline: false, dead: false, shadowBuff: false
             });
             socket.join(data.partyId);
             broadcastToParty(party, 'party_updated', party);
             socket.emit('join_success', party);
-            savePartiesToDB();
         } else {
             socket.emit('error_msg', 'Группа не найдена или уже началась.');
         }
@@ -328,40 +334,27 @@ io.on('connection', (socket) => {
         if (!party || party.leaderId !== socket.data.charId || party.status === 'in_progress') return;
 
         party.status = 'in_progress';
-        party.currentStage = 0;
-        party.wave = 0;
-        party.bossPhase = false;
-        party.bossTurn = 0;
+        party.currentStage = 0; party.wave = 0; party.bossPhase = false; party.bossTurn = 0;
         party.dungeonData = DUNGEONS.find(d => d.id === party.dungeonId) || DUNGEONS[0];
         party.healBoss = false;
         
         party.members.forEach(m => { 
             const st = calcStats(m);
-            m.hp = st.hpMax; 
-            m.dead = false; 
-            m.shadowBuff = false; 
+            m.hp = st.hpMax; m.dead = false; m.shadowBuff = false; 
         });
 
         spawnWave(party);
-
         broadcastToParty(party, 'dungeon_started', { 
             dungeonId: party.dungeonId, 
-            battleState: { 
-                foes: party.enemies, partyMembers: party.members,
-                dungeonName: party.dungeonData.name, wave: 1
-            } 
+            battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name, wave: 1 } 
         });
         startEnemyTurnLoop(partyId);
-        savePartiesToDB();
     });
 
     socket.on('request_battle_state', () => {
         let party = null;
         for (const pId in parties) {
-            if (parties[pId].members.some(m => m.id === socket.data.charId)) {
-                party = parties[pId];
-                break;
-            }
+            if (parties[pId].members.some(m => m.id === socket.data.charId)) { party = parties[pId]; break; }
         }
         if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
         socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
@@ -370,10 +363,7 @@ io.on('connection', (socket) => {
     socket.on('player_attack', (data) => {
         let party = null;
         for (const pId in parties) {
-            if (parties[pId].members.some(m => m.id === socket.data.charId)) {
-                party = parties[pId];
-                break;
-            }
+            if (parties[pId].members.some(m => m.id === socket.data.charId)) { party = parties[pId]; break; }
         }
         if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
 
@@ -385,15 +375,12 @@ io.on('connection', (socket) => {
         if (!enemy) return; 
 
         if (enemy.evasive && Math.random() < 0.25) {
-            broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: false, attackerName: 'Промах!', dmg: 0, isCrit: false });
-            return;
+            return broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: false, attackerName: 'Промах!', dmg: 0, isCrit: false });
         }
-
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
         const st = calcStats(attacker); 
         let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - enemy.def * 0.6));
-        
         const isCrit = Math.random() < st.crit; 
         if (isCrit) dmg = Math.floor(dmg * 1.7);
 
@@ -426,11 +413,7 @@ io.on('connection', (socket) => {
             socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
         }
 
-        broadcastToParty(party, 'enemy_hit', { 
-            enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, 
-            attackerName: attacker.name, dmg: dmg, isCrit: isCrit 
-        });
-
+        broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, attackerName: attacker.name, dmg: dmg, isCrit: isCrit });
         checkBossPhase(party, enemy);
         checkWaveCleared(party);
     });
@@ -438,10 +421,7 @@ io.on('connection', (socket) => {
     socket.on('use_skill', (data) => {
         let party = null;
         for (const pId in parties) {
-            if (parties[pId].members.some(m => m.id === socket.data.charId)) {
-                party = parties[pId];
-                break;
-            }
+            if (parties[pId].members.some(m => m.id === socket.data.charId)) { party = parties[pId]; break; }
         }
         if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
 
@@ -464,11 +444,7 @@ io.on('connection', (socket) => {
             socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
         }
 
-        broadcastToParty(party, 'enemy_hit', { 
-            enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, 
-            attackerName: `${data.casterName} (Скилл)`, dmg: dmg, isCrit: false 
-        });
-
+        broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, attackerName: `${data.casterName} (Скилл)`, dmg: dmg, isCrit: false });
         checkBossPhase(party, enemy);
         checkWaveCleared(party);
     });
@@ -497,7 +473,6 @@ io.on('connection', (socket) => {
         } else {
             if (party.leaderId === socket.data.charId) { party.leaderId = party.members[0].id; party.leaderName = party.members[0].name; }
             broadcastToParty(party, 'party_updated', party);
-            savePartiesToDB();
         }
         socket.emit('left_success');
     });
@@ -563,7 +538,6 @@ function spawnWave(party) {
         });
     }
     broadcastToParty(party, 'wave_spawned', { wave: party.wave + 1, enemies: party.enemies, note: waveDef.note });
-    savePartiesToDB();
 }
 
 function checkWaveCleared(party) {
@@ -575,7 +549,6 @@ function checkWaveCleared(party) {
         if (party.wave >= (d.waves ? d.waves.length : 0)) {
             spawnBoss(party);
         } else {
-            savePartiesToDB();
             setTimeout(() => spawnWave(party), 3000);
         }
     }
@@ -602,7 +575,6 @@ function spawnBoss(party) {
     party.bossPhase = true; 
     party.bossTurn = 0;
     broadcastToParty(party, 'boss_spawned', { boss: party.enemies[0] });
-    savePartiesToDB();
 }
 
 function checkBossPhase(party, boss) {
@@ -729,7 +701,6 @@ function startEnemyTurnLoop(partyId) {
             party.status = 'finished';
             broadcastToParty(party, 'party_failed');
             clearInterval(party.enemyInterval);
-            supabase.from('active_parties').delete().eq('id', partyId).then();
         } else {
             checkWaveCleared(party); 
         }

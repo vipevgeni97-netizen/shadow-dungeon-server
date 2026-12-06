@@ -17,22 +17,30 @@ io.on('connection', (socket) => {
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
-        for (const partyId in parties) {
-            const party = parties[partyId];
-            const member = party.members.find(m => m.id === data.charId);
-            if (member) {
-                member.socketId = socket.id;
-                member.offline = false;
-                broadcastToParty(party, 'party_updated', party);
-                
-                // Если мы в бою, отправляем состояние боя
-                if (party.status === 'in_progress') {
-                    socket.emit('sync_battle_state', {
-                        foes: party.enemies,
-                        partyMembers: party.members
-                    });
-                }
+        
+        let party = null;
+        for (const pId in parties) {
+            if (parties[pId].members.some(m => m.id === data.charId)) {
+                party = parties[pId];
                 break;
+            }
+        }
+
+        if (party) {
+            const member = party.members.find(m => m.id === data.charId);
+            member.socketId = socket.id;
+            member.offline = false;
+            
+            // ⚡ Подключаем сокет к комнате группы
+            socket.join(party.id);
+            
+            // Сразу отправляем актуальное состояние, чтобы клиент синхронизировался
+            socket.emit('party_updated', party);
+            if (party.status === 'in_progress') {
+                socket.emit('sync_battle_state', {
+                    foes: party.enemies,
+                    partyMembers: party.members
+                });
             }
         }
     });
@@ -54,7 +62,7 @@ io.on('connection', (socket) => {
             status: 'waiting', dungeonId: data.dungeonId, difficulty: data.difficulty || 'bronze',
             currentStage: 0, wave: 0, enemies: [], bossPhase: false, bossTurn: 0
         };
-        socket.join(partyId);
+        socket.join(partyId); // ⚡ Игрок входит в комнату
         socket.emit('party_created', parties[partyId]);
     });
 
@@ -76,7 +84,7 @@ io.on('connection', (socket) => {
                 atk: data.atk, def: data.def, crit: data.crit, 
                 offline: false, dead: false 
             });
-            socket.join(data.partyId);
+            socket.join(data.partyId); // ⚡ Игрок входит в комнату
             broadcastToParty(party, 'party_updated', party);
             socket.emit('join_success', party);
         } else {
@@ -112,9 +120,16 @@ io.on('connection', (socket) => {
         startEnemyTurnLoop(partyId);
     });
 
-    // ⚡ СИНХРОНИЗАЦИЯ ПО ЗАПРОСУ КЛИЕНТА
-    socket.on('request_battle_state', (partyId) => {
-        const party = parties[partyId];
+    // ⚡ СИНХРОНИЗАЦИЯ ПО ЗАПРОСУ (Ищем группу по charId, а не по partyId)
+    socket.on('request_battle_state', () => {
+        let party = null;
+        for (const pId in parties) {
+            if (parties[pId].members.some(m => m.id === socket.data.charId)) {
+                party = parties[pId];
+                break;
+            }
+        }
+
         if (!party || party.status !== 'in_progress') return;
         
         socket.emit('sync_battle_state', {
@@ -314,16 +329,14 @@ function startEnemyTurnLoop(partyId) {
             broadcastToParty(party, 'party_failed');
             clearInterval(party.enemyInterval);
         } else {
-            checkWaveCleared(party); // Проверка на всякий случай
+            checkWaveCleared(party); 
         }
     }, 4000);
 }
 
+// ⚡ ТЕПЕРЬ ИСПОЛЬЗУЕМ КОМНАТЫ ДЛЯ РАССЫЛКИ
 function broadcastToParty(party, event, data) {
-    party.members.forEach(m => {
-        const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-        if (s) io.to(s.id).emit(event, data);
-    });
+    io.to(party.id).emit(event, data);
 }
 
 const PORT = process.env.PORT || 3000;

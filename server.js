@@ -1,8 +1,8 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-// ⚡ Импортируем все нужные функции из gameData.js
-const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus } = require('./gameData.js');
+// ⚡ Импортируем все данные, включая Мастерскую
+const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA } = require('./gameData.js');
 const { createClient } = require('@supabase/supabase-js'); 
 
 const app = express();
@@ -15,7 +15,8 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 
 const parties = {};
 const players = {}; // ⚡ Память сервера для профилей
-const activeCrafts = {}; // ⚡ Память сервера для крафтов
+const activeCrafts = {}; // ⚡ Память для Кузницы
+const activeWorkshop = {}; // ⚡ Память для Мастерской
 
 // --- СОХРАНЕНИЕ ГРУПП (БОЕВ) ---
 async function savePartiesToDB() {
@@ -63,13 +64,12 @@ io.on('connection', (socket) => {
 
     // ================= ПРОФИЛЬ ИГРОКА =================
 
-    // ⚡ ЗАГРУЗКА ПРОФИЛЯ
     socket.on('load_player', async (charId) => {
         if (!supabase) return;
         try {
-            const { data, error } = await supabase.from('players').select('*').eq('char_id', charId).single();
+            const { data } = await supabase.from('players').select('*').eq('char_id', charId).single();
             if (data && data.data) {
-                players[charId] = data.data; // Сохраняем в память сервера
+                players[charId] = data.data; 
                 socket.emit('player_loaded', data.data);
             } else {
                 socket.emit('player_loaded', null); 
@@ -79,10 +79,9 @@ io.on('connection', (socket) => {
         }
     });
 
-    // ⚡ СОХРАНЕНИЕ ПРОФИЛЯ
     socket.on('save_player', async (playerData) => {
         if (!supabase || !playerData || !playerData.charId) return;
-        players[playerData.charId] = playerData; // Обновляем память
+        players[playerData.charId] = playerData; 
         try {
             await supabase.from('players').upsert({ char_id: playerData.charId, data: playerData });
         } catch (e) {
@@ -90,7 +89,7 @@ io.on('connection', (socket) => {
         }
     });
 
-    // ================= КУЗНИЦА (КРАФТ) =================
+    // ================= КУЗНИЦА (КРАФТ АРТЕФАКТОВ) =================
 
     socket.on('start_craft', (data) => {
         const charId = socket.data.charId;
@@ -98,13 +97,12 @@ io.on('connection', (socket) => {
         if (!p) return socket.emit('craft_error', 'Профиль не найден на сервере!');
 
         if (activeCrafts[charId]) {
-            return socket.emit('craft_error', 'Вы уже что-то крафтите!');
+            return socket.emit('craft_error', 'Вы уже что-то крафтите в Кузнице!');
         }
 
         const { prefix, type, name } = data;
         let cost = {};
         
-        // ⚡ Стоимость крафта (синхронизирована с ui.js)
         if(prefix === 'blood') cost = { platinum_ingot:100, iron_ingot:200, copper_ingot:200, skull:2000, scrap:1500, dust:1500, stone_blood:200 };
         else if(prefix === 'dark') cost = { copper_ingot:100, skull:800, scrap:400, stone_dark:200 };
         else if(prefix === 'light') cost = { copper_ingot:120, skull:900, dust:800, stone_light:200 };
@@ -112,24 +110,21 @@ io.on('connection', (socket) => {
         else if(prefix === 'ice') cost = { iron_ingot:150, copper_ingot:100, skull:1300, scrap:700, stone_ice:200 };
         else if(prefix === 'storm') cost = { iron_ingot:200, copper_ingot:150, skull:1400, scrap:700, dust:500, stone_storm:200 };
 
-        // Проверяем ресурсы
         let missing = false;
         for (let mat in cost) {
             if ((p.materials[mat] || 0) < cost[mat]) missing = true;
         }
         if (missing) return socket.emit('craft_error', 'Не хватает ресурсов!');
 
-        // Списываем
         for (let mat in cost) {
             p.materials[mat] -= cost[mat];
         }
 
-        // Запускаем таймер (1 час = 3600000 мс). Для теста можно поставить 10000 (10 сек).
-        const CRAFT_TIME = 3600000; 
+        const CRAFT_TIME = 3600000; // 1 час
         const endTime = Date.now() + CRAFT_TIME; 
         activeCrafts[charId] = { prefix, type, name, endTime };
 
-        socket.emit('save_player', p); // Синхронизируем клиент (чтобы ресурсы списались)
+        socket.emit('save_player', p); 
         socket.emit('craft_started', { key: prefix + '_' + type, endTime });
         
         setTimeout(() => {
@@ -163,6 +158,94 @@ io.on('connection', (socket) => {
             }
             delete activeCrafts[charId];
         }, CRAFT_TIME);
+    });
+
+    // ================= МАСТЕРСКАЯ (ДОБЫЧА И КРАФТ) =================
+
+    socket.on('start_workshop', (data) => {
+        const charId = socket.data.charId;
+        const p = players[charId];
+        if (!p) return socket.emit('craft_error', 'Профиль не найден!');
+        if (activeWorkshop[charId]) return socket.emit('craft_error', 'Вы уже заняты делом в Мастерской!');
+
+        const { prof, itemId, queueCount } = data;
+        const isGathering = GATHERING_DATA[prof] !== undefined;
+        const list = isGathering ? GATHERING_DATA[prof] : CRAFTING_DATA[prof];
+        const item = list.find(i => i.id === itemId);
+        if (!item) return;
+
+        if (!isGathering) {
+            let missing = false;
+            for (let mat in item.mats) {
+                const needed = item.mats[mat] * queueCount;
+                let have = p.materials[mat] || 0;
+                
+                if (mat === 'potion_hp') have = p.pot.hp || 0;
+                else if (mat === 'potion_mp') have = p.pot.mp || 0;
+                else if (['eye','wing','horn'].includes(mat)) {
+                    const invItem = (p.inv||[]).find(x => x.name === (mat==='eye'?'Глаз монстра':mat==='wing'?'Крыло монстра':'Рог монстра'));
+                    have = invItem ? invItem.count : 0;
+                }
+                
+                if (have < needed) missing = true;
+            }
+            if (missing) return socket.emit('craft_error', 'Не хватает ресурсов!');
+
+            for (let mat in item.mats) {
+                const needed = item.mats[mat] * queueCount;
+                if (mat === 'potion_hp') p.pot.hp -= needed;
+                else if (mat === 'potion_mp') p.pot.mp -= needed;
+                else if (['eye','wing','horn'].includes(mat)) {
+                    const targetName = mat==='eye'?'Глаз монстра':mat==='wing'?'Крыло монстра':'Рог монстра';
+                    let rem = needed;
+                    for (let i = p.inv.length - 1; i >= 0; i--) {
+                        if (p.inv[i].name === targetName) {
+                            if (p.inv[i].count > rem) { p.inv[i].count -= rem; rem = 0; break; }
+                            else { rem -= p.inv[i].count; p.inv.splice(i, 1); }
+                        }
+                    }
+                }
+                else p.materials[mat] -= needed;
+            }
+        }
+
+        const endTime = Date.now() + (item.timeSec * 1000);
+        activeWorkshop[charId] = { prof, itemId, queueCount, endTime, isGathering };
+
+        socket.emit('save_player', p);
+        socket.emit('workshop_started', { prof, itemId, endTime, queueCount });
+
+        setTimeout(() => {
+            if (!activeWorkshop[charId]) return;
+            const act = activeWorkshop[charId];
+            
+            if (act.isGathering) {
+                const amount = Math.floor(Math.random() * (item.max - item.min + 1)) + item.min;
+                if (!players[charId].pendingLoot) players[charId].pendingLoot = [];
+                players[charId].pendingLoot.push({ type: 'mat', id: item.id, amount: amount, name: item.name });
+            } else {
+                if (!players[charId].pendingLoot) players[charId].pendingLoot = [];
+                players[charId].pendingLoot.push({ type: 'mat', id: item.id, amount: 1, name: item.name });
+            }
+
+            socket.emit('workshop_finished', { prof, itemId });
+            socket.emit('save_player', players[charId]);
+            
+            if (act.queueCount > 1) {
+                act.queueCount--;
+                act.endTime = Date.now() + (item.timeSec * 1000);
+                socket.emit('workshop_started', { prof, itemId, endTime: act.endTime, queueCount: act.queueCount });
+            } else {
+                delete activeWorkshop[charId];
+            }
+        }, item.timeSec * 1000);
+    });
+
+    socket.on('cancel_workshop', () => {
+        const charId = socket.data.charId;
+        if (!activeWorkshop[charId]) return; 
+        delete activeWorkshop[charId];
+        socket.emit('workshop_canceled');
     });
 
     // ================= ГРУППЫ И БОЙ =================

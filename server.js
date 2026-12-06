@@ -44,8 +44,10 @@ async function loadAllDataFromDB() {
         const { data: lotsData } = await supabase.from('auction_lots').select('*');
         lotsData?.forEach(row => { if (row.data) auctionLots[row.id] = row.data; });
         
-        console.log(`📦 Восстановлено из БД: ${partiesData?.length || 0} групп, ${lotsData?.length || 0} лотов.`);
-    } catch (e) { console.error('❌ Ошибка загрузки из БД:', e.message); }
+       
+    } catch (e) { 
+        console.error('❌ Ошибка загрузки из БД:', e.message); 
+    }
 }
 loadAllDataFromDB();
 
@@ -538,7 +540,7 @@ io.on('connection', (socket) => {
                 member.offline = false;
                 socket.join(party.id);
                 
-                console.log(`🔌 Игрок ${data.name} вернулся в группу ${party.id}`);
+                
                 socket.emit('party_updated', party);
                 
                 if (party.status === 'in_progress') {
@@ -547,7 +549,7 @@ io.on('connection', (socket) => {
                 }
             }
         } else {
-            console.log(`Игрок ${data.name} переподключился, но группы нет.`);
+            
         }
     });
 
@@ -1135,8 +1137,14 @@ function startEnemyTurnLoop(partyId) {
         target.hp = Math.max(0, target.hp - dmg);
         if (target.hp === 0) target.dead = true;
 
+        const safeDmg = Number(dmg) || 1; 
         broadcastToParty(party, 'player_hit', { 
-            targetId: target.id, newHp: target.hp, isDead: target.dead, attackerName: enemy.name, dmg: dmg, isMassive: isMassive
+            targetId: String(target.id), 
+            newHp: Number(target.hp) || 0, 
+            isDead: !!target.dead, 
+            attackerName: String(enemy.name), 
+            dmg: safeDmg, 
+            isMassive: !!isMassive
         });
 
         if (enemy.thief && Math.random() < 0.3) {

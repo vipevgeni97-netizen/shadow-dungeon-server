@@ -122,17 +122,22 @@ setTimeout(spawnWorldBoss, 10000);
 
 // ================= ГЕНЕРАЦИЯ ЛУТА =================
 function generateFinalLoot(party) {
-    const d = party.dungeonData;
-    const diffKey = party.difficulty;
+    const d = party.dungeonData || {};
+    const diffKey = party.difficulty || 'bronze';
     const dm = diffKey === 'gold' ? 4 : (diffKey === 'silver' ? 2 : 1);
     
-    // ⚡ Безопасное получение уровня
+    // Безопасное получение уровня
     const leaderLvl = (party.members && party.members.length > 0 && party.members[0].lvl) ? party.members[0].lvl : 1;
     
-    const gold = Math.floor((100 + d.id * 80 + leaderLvl * 15) / 10 * dm);
-    const xp = Math.floor((120 + d.id * 100) * Math.max(1, dm * 0.7));
+    const gold = Math.floor((100 + (d.id || 1) * 80 + leaderLvl * 15) / 10 * dm);
+    const xp = Math.floor((120 + (d.id || 1) * 100) * Math.max(1, dm * 0.7));
     
-    const skullRange = d.skullRange || [2, 15];
+    // Безопасный диапазон черепов
+    let skullRange = d.skullRange;
+    if (!skullRange || !Array.isArray(skullRange) || skullRange.length < 2) {
+        skullRange = [2, 15];
+    }
+    
     const skulls = Math.floor(Math.random() * (skullRange[1] - skullRange[0] + 1)) + skullRange[0];
     let materials = { skull: skulls };
     
@@ -147,34 +152,41 @@ function generateFinalLoot(party) {
     stones.forEach(s => { materials[s] = (materials[s] || 0) + 1; });
 
     let items = [];
+    
+    // Безопасное получение префиксов
+    let adjList = ['Железный'];
+    if (ADJ_BY_DUNGEON && ADJ_BY_DUNGEON[d.id] && ADJ_BY_DUNGEON[d.id][diffKey]) {
+        adjList = ADJ_BY_DUNGEON[d.id][diffKey];
+    }
+    
     for (let i = 0; i < 2; i++) {
         let rarity = 'common'; let rand = Math.random();
         if (diffKey === 'silver') rarity = rand < 0.60 ? 'common' : 'improved';
         else if (diffKey === 'gold') rarity = rand < 0.70 ? 'improved' : 'rare';
         
-        const adjList = (ADJ_BY_DUNGEON[d.id] && ADJ_BY_DUNGEON[d.id][diffKey]) ? ADJ_BY_DUNGEON[d.id][diffKey] : ['Железный'];
         const adj = adjList[Math.floor(Math.random() * adjList.length)];
         items.push(genItem(0, rarity, false, adj));
     }
 
+    // Бонусные предметы
     if (diffKey === 'bronze') {
         if (d.id === 8) { if (Math.random() < 0.10) items.push(genItem(0, 'improved', false, 'Благословенный')); }
-        else { items.push(genItem(0, 'improved', false, 'Железный')); } 
+        else { items.push(genItem(0, 'improved', false, adjList[0])); } 
     } 
     else if (diffKey === 'silver') {
-        items.push(genItem(0, 'rare', false, 'Стальной'));
+        items.push(genItem(0, 'rare', false, adjList[0]));
     } 
     else if (diffKey === 'gold') {
-        items.push(genItem(0, 'rare', false, 'Рунический'));
+        items.push(genItem(0, 'rare', false, adjList[0]));
         if (d.id <= 3) { 
-            if (Math.random() < 0.80) items.push(genItem(0, 'rare', false, 'Рунический')); 
-            else items.push(genItem(0, 'unique', false, 'Рунический')); 
+            if (Math.random() < 0.80) items.push(genItem(0, 'rare', false, adjList[0])); 
+            else items.push(genItem(0, 'unique', false, adjList[0])); 
         }
         else if (d.id === 4) { 
-            if (Math.random() < 0.60) items.push(genItem(0, 'rare', false, 'Тёмный')); 
-            else items.push(genItem(0, 'improved', false, 'Тёмный')); 
+            if (Math.random() < 0.60) items.push(genItem(0, 'rare', false, adjList[0])); 
+            else items.push(genItem(0, 'improved', false, adjList[0])); 
         }
-        else if (d.id === 7) { items.push(genItem(0, 'rare', false, 'Кровавый')); }
+        else if (d.id === 7) { items.push(genItem(0, 'rare', false, adjList[0])); }
     }
 
     return { gold, xp, materials, items };
@@ -918,18 +930,15 @@ function spawnWave(party) {
 function checkWaveCleared(party) {
     if (party.status !== 'in_progress') return;
     
-    // ⚡ Проверяем, что ВСЕ враги мертвы (и босс, и его миньоны)
     const allDead = party.enemies.every(e => e.hp <= 0 || e.dead || e.count <= 0);
     
     if (party.enemies.length > 0 && allDead) {
         const d = party.dungeonData;
         
-        // Если это был бой с боссом
         if (party.bossPhase) {
             party.status = 'finished';
             clearInterval(party.enemyInterval);
             
-            // ⚡ БЕЗОПАСНАЯ ГЕНЕРАЦИЯ ЛУТА (защита от падения сервера)
             let lootData = { gold: 100, xp: 50, materials: { skull: 5 }, items: [] };
             try {
                 lootData = generateFinalLoot(party);
@@ -940,7 +949,6 @@ function checkWaveCleared(party) {
             party.loot = lootData;
             party.lootParticipants = [];
             
-            // Начисляем базовые награды (деньги и материалы) всем участникам
             party.members.forEach(m => {
                 const p = players[m.id];
                 if (p) {
@@ -957,10 +965,8 @@ function checkWaveCleared(party) {
                 }
             });
 
-            // Отправляем сигнал клиенту на открытие окна лута
             broadcastToParty(party, 'dungeon_finished', { loot: lootData });
             
-            // Запускаем таймер на распределение вещей (30 секунд)
             party.lootTimer = setTimeout(() => {
                 distributeLootServer(party);
             }, 30000);
@@ -968,7 +974,6 @@ function checkWaveCleared(party) {
             return;
         }
 
-        // Если это была обычная волна (не босс) — спавним следующую
         party.wave++;
         if (party.wave >= (d.waves ? d.waves.length : 0)) {
             spawnBoss(party);

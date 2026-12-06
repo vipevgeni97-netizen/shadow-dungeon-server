@@ -10,7 +10,10 @@ const io = new Server(server, { cors: { origin: "*" } });
 
 const supabaseUrl = process.env.SUPABASE_URL; 
 const supabaseKey = process.env.SUPABASE_KEY;
-const supabase = createClient(supabaseUrl, supabaseKey);
+let supabase = null;
+if (supabaseUrl && supabaseKey) {
+    supabase = createClient(supabaseUrl, supabaseKey);
+}
 
 const parties = {};
 const players = {}; 
@@ -135,15 +138,30 @@ io.on('connection', (socket) => {
 
     socket.on('get_world_boss_status', () => { socket.emit('world_boss_status', worldBoss); });
 
-    socket.on('join_world_boss', () => {
+    socket.on('join_world_boss', async () => {
         if (!worldBoss.active) return socket.emit('craft_error', 'Босс уже мертв или ушел!');
-        const p = players[socket.data.charId];
-        if (!p) return;
+        
+        let p = players[socket.data.charId];
+        
+        // ⚡ Если в памяти нет, грузим из БД
+        if (!p && supabase) {
+            try {
+                const { data } = await supabase.from('players').select('*').eq('char_id', socket.data.charId).single();
+                if (data && data.data) {
+                    p = data.data;
+                    players[socket.data.charId] = p;
+                }
+            } catch(e) {}
+        }
 
+        if (!p) return socket.emit('craft_error', 'Профиль не найден. Перезайдите в игру.');
+
+        // ⚡ Ищем камень
         const stoneIdx = (p.inv || []).findIndex(x => x.name === 'Камень телепортации');
         if (stoneIdx === -1 && !p.hasTpStone) {
             return socket.emit('craft_error', 'У вас нет Камня телепортации! Купите в лавке.');
         }
+        
         if (stoneIdx !== -1) {
             p.inv.splice(stoneIdx, 1);
             p.hasTpStone = false;
@@ -418,7 +436,8 @@ io.on('connection', (socket) => {
             socket.emit('party_updated', party);
             if (party.status === 'in_progress') socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
         } else {
-            socket.emit('left_success');
+            // ⚡ УБРАЛИ ОТПРАВКУ left_success, ЧТОБЫ НЕ БЫЛО СПАМА
+            console.log(`Игрок ${data.name} переподключился, но не в группе.`);
         }
     });
 

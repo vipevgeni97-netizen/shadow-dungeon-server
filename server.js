@@ -71,7 +71,6 @@ function spawnWorldBoss() {
     worldBossAttackInterval = setInterval(() => {
         if (!worldBoss.active) { clearInterval(worldBossAttackInterval); return; }
         
-        // Босс бьет только ЖИВЫХ игроков
         const alivePlayers = worldBoss.playersInFight.filter(id => players[id] && players[id].hp > 0);
         if (alivePlayers.length === 0) return; 
 
@@ -82,7 +81,6 @@ function spawnWorldBoss() {
         let dmg = Math.max(1, Math.round(worldBoss.atk * (0.8 + Math.random() * 0.4) - st.def * 0.5));
         target.hp = Math.max(0, target.hp - dmg);
 
-        // ⚡ Собираем список ВСЕХ, кто в бою (включая мертвых)
         const participants = worldBoss.playersInFight.map(id => {
             const pl = players[id];
             return { 
@@ -94,7 +92,6 @@ function spawnWorldBoss() {
             };
         });
 
-        // Рассылаем всем
         io.emit('world_boss_player_hit', { 
             targetId, 
             name: target.name, 
@@ -729,7 +726,7 @@ function checkWaveCleared(party) {
         if (party.bossPhase) {
             party.status = 'finished';
             broadcastToParty(party, 'dungeon_finished', { 
-                loot: [genItem(1, 'rare'), genItem(1, 'improved')], // ⚡ ТУТ МОЖНО СДЕЛАТЬ БОЛЕЕ УМНЫЙ ЛУТ
+                loot: [genItem(1, 'rare'), genItem(1, 'improved')], 
                 skulls: Math.floor(Math.random() * 10) + 5
             });
             clearInterval(party.enemyInterval);
@@ -762,7 +759,7 @@ function spawnBoss(party) {
         id: Date.now() + Math.random(), name: bossName, icon: bossIcon,
         hp: hpMax, maxHp: hpMax, atk: Math.floor((12 + 5.5 * currentMult) * 1.55 * 2 * diffMult),
         def: Math.floor((4 + 2.5 * currentMult) * 1.3 * diffMult), lvl: (party.members[0] ? (party.members[0].lvl || 1) : 1) + 3,
-        dead: false, boss: true, gold: 100, xp: 50
+        dead: false, boss: true, gold: 100, xp: 50, count: 1
     }];
     party.bossPhase = true; 
     party.bossTurn = 0;
@@ -794,7 +791,7 @@ function checkBossPhase(party, boss) {
             boss.hp = hpEach;
             for(let i=0; i<2; i++) {
                 party.enemies.push({
-                    ...boss, id: Date.now() + Math.random(), name: boss.name + ' (копия)', hp: hpEach, isCopy: true, dead: false, boss: false
+                    ...boss, id: Date.now() + Math.random(), name: boss.name + ' (копия)', hp: hpEach, isCopy: true, dead: false, boss: false, count: 1
                 });
             }
             broadcastToParty(party, 'wave_spawned', { wave: 'Босс', enemies: party.enemies, note: 'Владыка Теней разделяется!' });

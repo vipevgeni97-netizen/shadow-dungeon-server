@@ -526,6 +526,8 @@ io.on('connection', (socket) => {
     });
 
     socket.on('player_attack', (data) => {
+    console.log(`📥 Получен удар от ${socket.data.charId}. Ищем группу...`);
+       
         let party = null;
         let charId = socket.data.charId || data.charId;
 

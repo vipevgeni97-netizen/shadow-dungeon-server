@@ -24,6 +24,14 @@ io.on('connection', (socket) => {
                 member.socketId = socket.id;
                 member.offline = false;
                 broadcastToParty(party, 'party_updated', party);
+                
+                // Если мы в бою, отправляем состояние боя
+                if (party.status === 'in_progress') {
+                    socket.emit('sync_battle_state', {
+                        foes: party.enemies,
+                        partyMembers: party.members
+                    });
+                }
                 break;
             }
         }
@@ -102,6 +110,17 @@ io.on('connection', (socket) => {
         });
 
         startEnemyTurnLoop(partyId);
+    });
+
+    // ⚡ СИНХРОНИЗАЦИЯ ПО ЗАПРОСУ КЛИЕНТА
+    socket.on('request_battle_state', (partyId) => {
+        const party = parties[partyId];
+        if (!party || party.status !== 'in_progress') return;
+        
+        socket.emit('sync_battle_state', {
+            foes: party.enemies,
+            partyMembers: party.members
+        });
     });
 
     socket.on('player_attack', (data) => {
@@ -227,7 +246,6 @@ function spawnWave(party) {
             gold: 10 + Math.floor(d.mult * 5), xp: 5 + Math.floor(d.mult * 2)
         });
     }
-    console.log(`🌊 Волна ${party.wave + 1} заспавнена в ${party.id}`);
     broadcastToParty(party, 'wave_spawned', { wave: party.wave + 1, enemies: party.enemies, note: waveDef.note });
 }
 
@@ -296,7 +314,7 @@ function startEnemyTurnLoop(partyId) {
             broadcastToParty(party, 'party_failed');
             clearInterval(party.enemyInterval);
         } else {
-            checkWaveCleared(party); // Проверяем, не добил ли монстров кто-то (если они умерли от ДОТ, например)
+            checkWaveCleared(party); // Проверка на всякий случай
         }
     }, 4000);
 }

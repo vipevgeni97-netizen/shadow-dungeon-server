@@ -168,6 +168,7 @@ io.on('connection', (socket) => {
             
             if (!party) { 
                 console.log('❌ Группа не найдена для', socket.data.charId); 
+                socket.emit('party_lost'); // ⚡ Говорим клиенту, что группа потеряна
                 return; 
             }
             if (party.status !== 'in_progress') { 
@@ -188,7 +189,6 @@ io.on('connection', (socket) => {
                 return; 
             }
 
-            // ⚡ Защита от undefined
             const baseAtk = data.playerAtk || attacker.atk || 10;
             let dmg = Math.max(1, Math.round(baseAtk * (0.85 + Math.random() * 0.3) - enemy.def * 0.6));
             const isCrit = Math.random() < (attacker.crit || 0.05);
@@ -225,7 +225,10 @@ io.on('connection', (socket) => {
                 }
             }
             
-            if (!party || party.status !== 'in_progress') return;
+            if (!party || party.status !== 'in_progress') {
+                socket.emit('party_lost');
+                return;
+            }
 
             const attacker = party.members.find(m => m.id === socket.data.charId) || party.members[0];
             if (!attacker || attacker.dead) return;

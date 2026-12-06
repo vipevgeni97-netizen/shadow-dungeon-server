@@ -13,7 +13,7 @@ io.on('connection', (socket) => {
     console.log('🔌 Игрок подключился:', socket.id);
 
     socket.on('set_char_id', (charId) => { socket.data.charId = charId; });
-    
+
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
@@ -33,7 +33,7 @@ io.on('connection', (socket) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
         const partyId = Math.random().toString(36).substring(2, 8).toUpperCase();
-        
+
         parties[partyId] = {
             id: partyId, leaderId: data.charId, leaderName: data.name,
             members: [{ 
@@ -113,7 +113,7 @@ io.on('connection', (socket) => {
                 break;
             }
         }
-        
+
         if (!party || party.status !== 'in_progress') return;
 
         const attacker = party.members.find(m => m.id === socket.data.charId) || party.members[0];
@@ -147,7 +147,7 @@ io.on('connection', (socket) => {
                 break;
             }
         }
-        
+
         if (!party || party.status !== 'in_progress') return;
 
         const attacker = party.members.find(m => m.id === socket.data.charId) || party.members[0];
@@ -209,22 +209,25 @@ io.on('connection', (socket) => {
 // ================= ЛОГИКА =================
 
 function spawnWave(party) {
+    if (party.status !== 'in_progress') return;
+    
+    console.log(`🌊 СПАВН ВОЛНЫ ${party.wave} для группы ${party.id}`);
     const d = party.dungeonData;
     const diffMult = party.difficulty === 'gold' ? 4 : (party.difficulty === 'silver' ? 2 : 1);
     const waveDef = d.waves[party.wave] || { count: 3, note: 'Финальная волна' };
-    
+
     party.enemies = [];
     for (let i = 0; i < waveDef.count; i++) {
         const mobTemplate = d.mobs[Math.floor(Math.random() * d.mobs.length)];
         const mobIcon = d.micons[Math.floor(Math.random() * d.micons.length)];
-        
+
         const hpMax = Math.floor((30 + 12 * d.mult) * 10 * diffMult);
         const atk = Math.floor((7 + 2.2 * d.mult) * 2 * diffMult);
 
         party.enemies.push({
             id: Date.now() + Math.random(), name: mobTemplate, icon: mobIcon,
             hp: hpMax, maxHp: hpMax, atk: atk, def: Math.floor(d.mult * 2 * diffMult),
-            lvl: party.members[0].lvl || 1, dead: false
+            lvl: party.members[0] ? (party.members[0].lvl || 1) : 1, dead: false
         });
     }
 
@@ -232,27 +235,37 @@ function spawnWave(party) {
 }
 
 function checkWaveCleared(party) {
-    if (party.enemies.every(e => e.hp <= 0)) {
+    if (party.status !== 'in_progress') return;
+    
+    // ⚡ Более надежная проверка: монстр мертв, если hp <= 0 ИЛИ стоит флаг dead
+    const allDead = party.enemies.every(e => e.hp <= 0 || e.dead);
+    
+    console.log(`🔍 Проверка волны ${party.wave}. Все мертвы: ${allDead}, Врагов: ${party.enemies.length}`);
+
+    if (party.enemies.length > 0 && allDead) {
         party.wave++;
         const d = party.dungeonData;
-        
+
         if (party.wave >= (d.waves ? d.waves.length : 0)) {
+            console.log(`👑 Волны кончились, спавн БОССА`);
             spawnBoss(party);
         } else {
+            console.log(`⏳ Ожидание спавна следующей волны (3 сек)...`);
             setTimeout(() => spawnWave(party), 3000);
         }
     }
 }
 
 function spawnBoss(party) {
+    if (party.status !== 'in_progress') return;
     const d = party.dungeonData;
     const diffMult = party.difficulty === 'gold' ? 4 : (party.difficulty === 'silver' ? 2 : 1);
     const hpMax = Math.floor((150 + 70 * d.mult) * 2.3 * 10 * diffMult);
-    
+
     party.enemies = [{
         id: Date.now() + Math.random(), name: d.boss, icon: d.bicon,
         hp: hpMax, maxHp: hpMax, atk: Math.floor((12 + 5.5 * d.mult) * 1.55 * 2 * diffMult),
-        def: Math.floor((4 + 2.5 * d.mult) * 1.3 * diffMult), lvl: (party.members[0].lvl || 1) + 3,
+        def: Math.floor((4 + 2.5 * d.mult) * 1.3 * diffMult), lvl: (party.members[0] ? (party.members[0].lvl || 1) : 1) + 3,
         dead: false, boss: true
     }];
 

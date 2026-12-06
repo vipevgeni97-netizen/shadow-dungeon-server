@@ -663,7 +663,6 @@ io.on('connection', (socket) => {
         }
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
-        // ⚡ ИСПОЛЬЗУЕМ СТАТЫ АТАКУЮЩЕГО
         let atkValue = data.playerAtk || 10; 
         let critValue = data.crit || 0.05;
 
@@ -685,16 +684,25 @@ io.on('connection', (socket) => {
         const bloodSet = getSetBonus(attacker.equip, 'Кровавый');
         if (bloodSet.bonus > 0) {
             const healAmt = Math.floor(dmg * bloodSet.bonus);
-            attacker.hp = Math.min(st.hpMax, attacker.hp + healAmt);
+            attacker.hp = Math.min(calcStats(attacker).hpMax, attacker.hp + healAmt);
             broadcastToParty(party, 'system_msg', { text: `🩸 ${attacker.name} восстанавливает ${healAmt} HP!` });
         }
 
         if (enemy.hp === 0 && enemy.count > 1) {
             enemy.count--;
             enemy.hp = enemy.maxHp;
-            broadcastToParty(party, 'enemy_hit', { 
-                enemyId: enemy.id, newHp: enemy.hp, isDead: false, attackerName: attacker.name, dmg: dmg, isCrit: isCrit, newCount: enemy.count 
-            });
+            
+            // ⚡ ОЧИСТКА ДАННЫХ
+            const hitData = {
+                enemyId: String(enemy.id),
+                newHp: Number(enemy.hp) || 0,
+                isDead: false,
+                attackerName: String(attacker.name),
+                dmg: Number(dmg) || 0,
+                isCrit: !!isCrit,
+                newCount: Number(enemy.count) || 1
+            };
+            broadcastToParty(party, 'enemy_hit', hitData);
             broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
             return; 
         } else if (enemy.hp === 0 && enemy.count <= 1) {
@@ -708,9 +716,17 @@ io.on('connection', (socket) => {
             socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
         }
 
-        broadcastToParty(party, 'enemy_hit', { 
-            enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, attackerName: attacker.name, dmg: dmg, isCrit: isCrit, newCount: enemy.count 
-        });
+        // ⚡ ОЧИСТКА ДАННЫХ
+        const hitData = {
+            enemyId: String(enemy.id),
+            newHp: Number(enemy.hp) || 0,
+            isDead: !!enemy.dead,
+            attackerName: String(attacker.name),
+            dmg: Number(dmg) || 0,
+            isCrit: !!isCrit,
+            newCount: Number(enemy.count) || 1
+        };
+        broadcastToParty(party, 'enemy_hit', hitData);
         
         checkBossPhase(party, enemy);
         checkWaveCleared(party);
@@ -742,7 +758,16 @@ io.on('connection', (socket) => {
         if (enemy.hp === 0 && enemy.count > 1) {
             enemy.count--;
             enemy.hp = enemy.maxHp;
-            broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: false, attackerName: `${attacker.name} (Скилл)`, dmg: dmg, isCrit: false, newCount: enemy.count });
+            const skillHitData = {
+                enemyId: String(enemy.id),
+                newHp: Number(enemy.hp) || 0,
+                isDead: false,
+                attackerName: `${attacker.name} (Скилл)`,
+                dmg: Number(dmg) || 0,
+                isCrit: false,
+                newCount: Number(enemy.count) || 1
+            };
+            broadcastToParty(party, 'enemy_hit', skillHitData);
             broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
             return;
         } else if (enemy.hp === 0 && enemy.count <= 1) {
@@ -750,7 +775,16 @@ io.on('connection', (socket) => {
             socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
         }
 
-        broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, attackerName: `${attacker.name} (Скилл)`, dmg: dmg, isCrit: false, newCount: enemy.count });
+        const skillHitData = {
+            enemyId: String(enemy.id),
+            newHp: Number(enemy.hp) || 0,
+            isDead: !!enemy.dead,
+            attackerName: `${attacker.name} (Скилл)`,
+            dmg: Number(dmg) || 0,
+            isCrit: false,
+            newCount: Number(enemy.count) || 1
+        };
+        broadcastToParty(party, 'enemy_hit', skillHitData);
         
         checkBossPhase(party, enemy);
         checkWaveCleared(party);

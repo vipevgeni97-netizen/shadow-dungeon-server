@@ -1,6 +1,7 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
+// ⚡ Импортируем все нужные функции из gameData.js
 const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus } = require('./gameData.js');
 const { createClient } = require('@supabase/supabase-js'); 
 
@@ -13,6 +14,8 @@ const supabaseKey = process.env.SUPABASE_KEY;
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const parties = {};
+const players = {}; // ⚡ Память сервера для профилей
+const activeCrafts = {}; // ⚡ Память сервера для крафтов
 
 // --- СОХРАНЕНИЕ ГРУПП (БОЕВ) ---
 async function savePartiesToDB() {
@@ -58,16 +61,17 @@ io.on('connection', (socket) => {
 
     socket.on('set_char_id', (charId) => { socket.data.charId = charId; });
 
-    // ⚡ ЗАГРУЗКА ПРОФИЛЯ ИГРОКА ИЗ БАЗЫ
+    // ================= ПРОФИЛЬ ИГРОКА =================
+
+    // ⚡ ЗАГРУЗКА ПРОФИЛЯ
     socket.on('load_player', async (charId) => {
         if (!supabase) return;
         try {
             const { data, error } = await supabase.from('players').select('*').eq('char_id', charId).single();
             if (data && data.data) {
-                console.log(`👤 Профиль ${charId} загружен из БД.`);
+                players[charId] = data.data; // Сохраняем в память сервера
                 socket.emit('player_loaded', data.data);
             } else {
-                console.log(`👤 Новый игрок ${charId}.`);
                 socket.emit('player_loaded', null); 
             }
         } catch (e) {
@@ -75,9 +79,10 @@ io.on('connection', (socket) => {
         }
     });
 
-    // ⚡ СОХРАНЕНИЕ ПРОФИЛЯ ИГРОКА В БАЗУ
+    // ⚡ СОХРАНЕНИЕ ПРОФИЛЯ
     socket.on('save_player', async (playerData) => {
         if (!supabase || !playerData || !playerData.charId) return;
+        players[playerData.charId] = playerData; // Обновляем память
         try {
             await supabase.from('players').upsert({ char_id: playerData.charId, data: playerData });
         } catch (e) {
@@ -85,7 +90,82 @@ io.on('connection', (socket) => {
         }
     });
 
-    // --- ОСТАЛЬНАЯ ЛОГИКА ГРУПП И БОЯ ---
+    // ================= КУЗНИЦА (КРАФТ) =================
+
+    socket.on('start_craft', (data) => {
+        const charId = socket.data.charId;
+        const p = players[charId];
+        if (!p) return socket.emit('craft_error', 'Профиль не найден на сервере!');
+
+        if (activeCrafts[charId]) {
+            return socket.emit('craft_error', 'Вы уже что-то крафтите!');
+        }
+
+        const { prefix, type, name } = data;
+        let cost = {};
+        
+        // ⚡ Стоимость крафта (синхронизирована с ui.js)
+        if(prefix === 'blood') cost = { platinum_ingot:100, iron_ingot:200, copper_ingot:200, skull:2000, scrap:1500, dust:1500, stone_blood:200 };
+        else if(prefix === 'dark') cost = { copper_ingot:100, skull:800, scrap:400, stone_dark:200 };
+        else if(prefix === 'light') cost = { copper_ingot:120, skull:900, dust:800, stone_light:200 };
+        else if(prefix === 'fire') cost = { iron_ingot:100, copper_ingot:50, skull:1200, scrap:600, stone_fire:200 };
+        else if(prefix === 'ice') cost = { iron_ingot:150, copper_ingot:100, skull:1300, scrap:700, stone_ice:200 };
+        else if(prefix === 'storm') cost = { iron_ingot:200, copper_ingot:150, skull:1400, scrap:700, dust:500, stone_storm:200 };
+
+        // Проверяем ресурсы
+        let missing = false;
+        for (let mat in cost) {
+            if ((p.materials[mat] || 0) < cost[mat]) missing = true;
+        }
+        if (missing) return socket.emit('craft_error', 'Не хватает ресурсов!');
+
+        // Списываем
+        for (let mat in cost) {
+            p.materials[mat] -= cost[mat];
+        }
+
+        // Запускаем таймер (1 час = 3600000 мс). Для теста можно поставить 10000 (10 сек).
+        const CRAFT_TIME = 3600000; 
+        const endTime = Date.now() + CRAFT_TIME; 
+        activeCrafts[charId] = { prefix, type, name, endTime };
+
+        socket.emit('save_player', p); // Синхронизируем клиент (чтобы ресурсы списались)
+        socket.emit('craft_started', { key: prefix + '_' + type, endTime });
+        
+        setTimeout(() => {
+            if (!activeCrafts[charId]) return;
+            const craft = activeCrafts[charId];
+            
+            let adjName = '';
+            if (craft.prefix === 'blood') adjName = 'Кровавый';
+            else if (craft.prefix === 'dark') adjName = 'Тёмный';
+            else if (craft.prefix === 'light') adjName = 'Светлый';
+            else if (craft.prefix === 'fire') adjName = 'Огненный';
+            else if (craft.prefix === 'ice') adjName = 'Ледяной';
+            else if (craft.prefix === 'storm') adjName = 'Грозовой';
+
+            const it = genItem(0, 'unique', false, adjName, craft.type);
+            it.name = craft.name + ' +0';
+            it.img = `${craft.prefix}_${craft.type}.png`;
+            
+            if(craft.prefix === 'blood') {
+                it.atk = Math.ceil((it.atk||0) * 1.5);
+                it.def = Math.ceil((it.def||0) * 1.5);
+                it.hp  = Math.ceil((it.hp ||0) * 1.5);
+                if(it.luck) it.luck = Math.ceil(it.luck * 1.5);
+            }
+
+            if (players[charId]) {
+                if (!players[charId].inv) players[charId].inv = [];
+                players[charId].inv.push(it);
+                socket.emit('craft_finished', { item: it, key: craft.prefix + '_' + craft.type });
+                socket.emit('save_player', players[charId]);
+            }
+            delete activeCrafts[charId];
+        }, CRAFT_TIME);
+    });
+
+    // ================= ГРУППЫ И БОЙ =================
 
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;

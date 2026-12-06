@@ -881,8 +881,8 @@ function startEnemyTurnLoop(partyId) {
                 
                 const ratSpec = {
                     id: Date.now() + Math.random(), name: 'Крыса', icon: '🐀',
-                    hp: Math.floor(bossMaxHp * 0.1), maxHp: Math.floor(bossMaxHp * 0.1),
-                    atk: Math.floor(bossAtk * 0.8), def: 5, lvl: bossLvl, dead: false, bossminion: true,
+                    hp: Math.floor(bossMaxHp * 0.02), maxHp: Math.floor(bossMaxHp * 0.02),
+                    atk: Math.floor(bossAtk * 2.4), def: 5, lvl: bossLvl, dead: false, bossminion: true,
                     gold: 5, xp: 2, count: 1
                 };
                 

@@ -681,7 +681,17 @@ io.on('connection', (socket) => {
         if (enemy.hp === 0 && enemy.count > 1) {
             enemy.count--;
             enemy.hp = enemy.maxHp;
+            broadcastToParty(party, 'enemy_hit', { 
+                enemyId: enemy.id, 
+                newHp: enemy.hp, 
+                isDead: false, 
+                attackerName: attacker.name, 
+                dmg: dmg, 
+                isCrit: isCrit,
+                newCount: enemy.count 
+            });
             broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
+            return; 
         } else if (enemy.hp === 0 && enemy.count <= 1) {
             enemy.dead = true;
             if (enemy.bomber) {
@@ -693,7 +703,15 @@ io.on('connection', (socket) => {
             socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
         }
 
-        broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, attackerName: attacker.name, dmg: dmg, isCrit: isCrit });
+        broadcastToParty(party, 'enemy_hit', { 
+            enemyId: enemy.id, 
+            newHp: enemy.hp, 
+            isDead: enemy.dead, 
+            attackerName: attacker.name, 
+            dmg: dmg, 
+            isCrit: isCrit,
+            newCount: enemy.count 
+        });
         
         checkBossPhase(party, enemy);
         checkWaveCleared(party);
@@ -725,13 +743,16 @@ io.on('connection', (socket) => {
         if (enemy.hp === 0 && enemy.count > 1) {
             enemy.count--;
             enemy.hp = enemy.maxHp;
+            broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: false, attackerName: `${attacker.name} (Скилл)`, dmg: dmg, isCrit: false, newCount: enemy.count });
             broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
+            return;
         } else if (enemy.hp === 0 && enemy.count <= 1) {
             enemy.dead = true;
             socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
         }
 
-        broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, attackerName: `${attacker.name} (Скилл)`, dmg: dmg, isCrit: false });
+        broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, attackerName: `${attacker.name} (Скилл)`, dmg: dmg, isCrit: false, newCount: enemy.count });
+        
         checkBossPhase(party, enemy);
         checkWaveCleared(party);
     });

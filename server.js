@@ -15,7 +15,7 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 
 const parties = {};
 
-// ⚡ ФУНКЦИЯ СОХРАНЕНИЯ В БАЗУ
+// ⚡ ФУНКЦИЯ СОХРАНЕНИЯ В БАЗУ (с защитой)
 async function saveToDB() {
     if (!supabase) return;
     try {
@@ -23,7 +23,10 @@ async function saveToDB() {
         if (partiesArray.length === 0) return;
         
         for (const p of partiesArray) {
-            await supabase.from('active_parties').upsert({ id: p.id, data: p });
+            // ⚡ Проверяем, что группа существует и у неё есть ID
+            if (p && p.id) { 
+                await supabase.from('active_parties').upsert({ id: p.id, data: p });
+            }
         }
         console.log(`💾 Данные (${partiesArray.length} групп) сохранены в БД`);
     } catch (e) {
@@ -31,20 +34,26 @@ async function saveToDB() {
     }
 }
 
-// ⚡ ФУНКЦИЯ ЗАГРУЗКИ ИЗ БАЗЫ ПРИ СТАРТЕ
+// ⚡ ФУНКЦИЯ ЗАГРУЗКИ ИЗ БАЗЫ ПРИ СТАРТЕ (с защитой)
 async function loadFromDB() {
     if (!supabase) return;
     try {
         const { data, error } = await supabase.from('active_parties').select('*');
         if (error) throw error;
         
+        let loadedCount = 0;
         data.forEach(row => {
-            parties[row.id] = row.data;
+            // ⚡ Проверяем, что data не пустая
+            if (row.data && row.data.id) {
+                parties[row.id] = row.data;
+                loadedCount++;
+            }
         });
-        console.log(`📦 Загружено ${data.length} групп из БД при старте.`);
+        console.log(`📦 Загружено ${loadedCount} групп из БД при старте.`);
         
+        // ⚡ Запускаем таймеры для тех боев, что были в процессе
         for (const pId in parties) {
-            if (parties[pId].status === 'in_progress') {
+            if (parties[pId] && parties[pId].status === 'in_progress') {
                 startEnemyTurnLoop(pId);
                 console.log(`🔄 Возобновлен бой в группе ${pId}`);
             }
@@ -57,7 +66,7 @@ async function loadFromDB() {
 // Запускаем загрузку при старте сервера
 loadFromDB();
 
-// Автосохранение каждые 10 секунд
+// Автосохранение каждые 10 секунд (на случай, если HP изменилось)
 setInterval(saveToDB, 10000);
 
 
@@ -284,6 +293,7 @@ io.on('connection', (socket) => {
         socket.leave(partyId);
         if (party.members.length === 0) { 
             delete parties[partyId]; 
+            // ⚡ Удаляем группу из БД
             supabase.from('active_parties').delete().eq('id', partyId).then(); 
         }
         else {
@@ -398,6 +408,8 @@ function startEnemyTurnLoop(partyId) {
             party.status = 'finished';
             broadcastToParty(party, 'party_failed');
             clearInterval(party.enemyInterval);
+            
+            // ⚡ Удаляем завершенный бой из БД
             supabase.from('active_parties').delete().eq('id', partyId).then();
         } else {
             checkWaveCleared(party); 

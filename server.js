@@ -75,7 +75,7 @@ function spawnWorldBoss() {
     if (worldBoss.active) return; 
 
     worldBoss = {
-        active: true, hp: 100000, maxHp: 100000, endTime: Date.now() + 20 * 60 * 1000,
+        active: true, hp: 500000, maxHp: 500000, endTime: Date.now() + 20 * 60 * 1000,
         damageStats: {}, playersInFight: [],
         name: "Древний Ужас", icon: "👁️", atk: 500, def: 20
     };
@@ -126,17 +126,13 @@ function generateFinalLoot(party) {
     const diffKey = party.difficulty || 'bronze';
     const dm = diffKey === 'gold' ? 4 : (diffKey === 'silver' ? 2 : 1);
     
-    // Безопасное получение уровня
     const leaderLvl = (party.members && party.members.length > 0 && party.members[0].lvl) ? party.members[0].lvl : 1;
     
     const gold = Math.floor((100 + (d.id || 1) * 80 + leaderLvl * 15) / 10 * dm);
     const xp = Math.floor((120 + (d.id || 1) * 100) * Math.max(1, dm * 0.7));
     
-    // Безопасный диапазон черепов
     let skullRange = d.skullRange;
-    if (!skullRange || !Array.isArray(skullRange) || skullRange.length < 2) {
-        skullRange = [2, 15];
-    }
+    if (!skullRange || !Array.isArray(skullRange) || skullRange.length < 2) skullRange = [2, 15];
     
     const skulls = Math.floor(Math.random() * (skullRange[1] - skullRange[0] + 1)) + skullRange[0];
     let materials = { skull: skulls };
@@ -152,8 +148,6 @@ function generateFinalLoot(party) {
     stones.forEach(s => { materials[s] = (materials[s] || 0) + 1; });
 
     let items = [];
-    
-    // Безопасное получение префиксов
     let adjList = ['Железный'];
     if (ADJ_BY_DUNGEON && ADJ_BY_DUNGEON[d.id] && ADJ_BY_DUNGEON[d.id][diffKey]) {
         adjList = ADJ_BY_DUNGEON[d.id][diffKey];
@@ -168,7 +162,6 @@ function generateFinalLoot(party) {
         items.push(genItem(0, rarity, false, adj));
     }
 
-    // Бонусные предметы
     if (diffKey === 'bronze') {
         if (d.id === 8) { if (Math.random() < 0.10) items.push(genItem(0, 'improved', false, 'Благословенный')); }
         else { items.push(genItem(0, 'improved', false, adjList[0])); } 
@@ -670,9 +663,12 @@ io.on('connection', (socket) => {
         }
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
-        const st = calcStats(attacker); 
-        let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - enemy.def * 0.6));
-        const isCrit = Math.random() < st.crit; 
+        // ⚡ ИСПОЛЬЗУЕМ СТАТЫ АТАКУЮЩЕГО
+        let atkValue = data.playerAtk || 10; 
+        let critValue = data.crit || 0.05;
+
+        let dmg = Math.max(1, Math.round(atkValue * (0.85 + Math.random() * 0.3) - enemy.def * 0.6));
+        const isCrit = Math.random() < critValue; 
         if (isCrit) dmg = Math.floor(dmg * 1.7);
 
         if (attacker.shadowBuff) {
@@ -697,13 +693,7 @@ io.on('connection', (socket) => {
             enemy.count--;
             enemy.hp = enemy.maxHp;
             broadcastToParty(party, 'enemy_hit', { 
-                enemyId: enemy.id, 
-                newHp: enemy.hp, 
-                isDead: false, 
-                attackerName: attacker.name, 
-                dmg: dmg, 
-                isCrit: isCrit,
-                newCount: enemy.count 
+                enemyId: enemy.id, newHp: enemy.hp, isDead: false, attackerName: attacker.name, dmg: dmg, isCrit: isCrit, newCount: enemy.count 
             });
             broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
             return; 
@@ -719,13 +709,7 @@ io.on('connection', (socket) => {
         }
 
         broadcastToParty(party, 'enemy_hit', { 
-            enemyId: enemy.id, 
-            newHp: enemy.hp, 
-            isDead: enemy.dead, 
-            attackerName: attacker.name, 
-            dmg: dmg, 
-            isCrit: isCrit,
-            newCount: enemy.count 
+            enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, attackerName: attacker.name, dmg: dmg, isCrit: isCrit, newCount: enemy.count 
         });
         
         checkBossPhase(party, enemy);
@@ -940,11 +924,7 @@ function checkWaveCleared(party) {
             clearInterval(party.enemyInterval);
             
             let lootData = { gold: 100, xp: 50, materials: { skull: 5 }, items: [] };
-            try {
-                lootData = generateFinalLoot(party);
-            } catch (e) {
-                console.log("❌ Ошибка при генерации лута:", e.message);
-            }
+            try { lootData = generateFinalLoot(party); } catch (e) { console.log("❌ Ошибка при генерации лута:", e.message); }
 
             party.loot = lootData;
             party.lootParticipants = [];
@@ -966,11 +946,7 @@ function checkWaveCleared(party) {
             });
 
             broadcastToParty(party, 'dungeon_finished', { loot: lootData });
-            
-            party.lootTimer = setTimeout(() => {
-                distributeLootServer(party);
-            }, 30000);
-            
+            party.lootTimer = setTimeout(() => { distributeLootServer(party); }, 30000);
             return;
         }
 

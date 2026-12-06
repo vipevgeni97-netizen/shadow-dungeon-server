@@ -661,13 +661,13 @@ io.on('connection', (socket) => {
         }
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
-        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА (Защита вычитается, минимум 1)
+        // ⚡ ФОРМУЛА УРОНА (Защита вычитается, минимум 1)
         const p = players[charId]; 
         let atkValue = p ? calcStats(p).atk : 10; 
         let critValue = p ? calcStats(p).crit : 0.05;
 
         let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
-        let dmg = Math.max(1, Math.round(baseDmg - enemy.def)); // ⚡ Вычитаем всю защиту моба, но не меньше 1
+        let dmg = Math.max(1, Math.round(baseDmg - enemy.def)); 
 
         const isCrit = Math.random() < critValue; 
         if (isCrit) dmg = Math.floor(dmg * 1.7);
@@ -914,13 +914,16 @@ function spawnWave(party) {
         }
 
         const currentMult = (d.stages && d.stages[party.currentStage]) ? d.stages[party.currentStage].mult : d.mult;
-        const hpMax = Math.floor((30 + 12 * currentMult) * 10 * diffMult);
-        let atk = Math.floor((7 + 2.2 * currentMult) * 2 * diffMult);
-        if (spec.archer) atk = Math.floor(atk * 1.5);
+        
+        // ⚡ ПРИНУДИТЕЛЬНЫЕ СТАТЫ ДЛЯ ВСЕХ МОБОВ
+        let mobHp = Math.floor((30 + 12 * currentMult) * 10 * diffMult);
+        let mobAtk = Math.floor((7 + 2.2 * currentMult) * 2 * diffMult);
+        let mobDef = Math.floor(currentMult * 2 * diffMult);
+        if (spec.archer) mobAtk = Math.floor(mobAtk * 1.5);
 
         party.enemies.push({
             id: Date.now() + Math.random(), name: spec.name, icon: spec.icon,
-            hp: hpMax, maxHp: hpMax, atk: atk, def: Math.floor(currentMult * 2 * diffMult),
+            hp: mobHp, maxHp: mobHp, atk: mobAtk, def: mobDef,
             lvl: party.members[0] ? (party.members[0].lvl || 1) : 1, dead: false,
             gold: 10 + Math.floor(currentMult * 5), xp: 5 + Math.floor(currentMult * 2),
             priest: spec.priest, slow: spec.slow, archer: spec.archer, thief: spec.thief, 
@@ -1000,7 +1003,11 @@ function spawnBoss(party) {
     const diffMult = party.difficulty === 'gold' ? 4 : (party.difficulty === 'silver' ? 2 : 1);
     
     const currentMult = (d.stages && d.stages[party.currentStage]) ? d.stages[party.currentStage].mult : d.mult;
-    const hpMax = Math.floor((150 + 70 * currentMult) * 2.3 * 10 * diffMult);
+    
+    // ⚡ ПРИНУДИТЕЛЬНЫЕ СТАТЫ ДЛЯ БОССА
+    let bossHp = Math.floor((150 + 70 * currentMult) * 2.3 * 10 * diffMult);
+    let bossAtk = Math.floor((12 + 5.5 * currentMult) * 1.55 * 2 * diffMult);
+    let bossDef = Math.floor((4 + 2.5 * currentMult) * 1.3 * diffMult);
 
     const stageData = d.stages ? d.stages[party.currentStage || 0] : null;
     const bossName = stageData ? stageData.boss : d.boss;
@@ -1010,8 +1017,8 @@ function spawnBoss(party) {
 
     party.enemies = [{
         id: Date.now() + Math.random(), name: bossName, icon: bossIcon,
-        hp: hpMax, maxHp: hpMax, atk: Math.floor((12 + 5.5 * currentMult) * 1.55 * 2 * diffMult),
-        def: Math.floor((4 + 2.5 * currentMult) * 1.3 * diffMult), lvl: (party.members[0] ? (party.members[0].lvl || 1) : 1) + 3,
+        hp: bossHp, maxHp: bossHp, atk: bossAtk, def: bossDef,
+        lvl: (party.members[0] ? (party.members[0].lvl || 1) : 1) + 3,
         dead: false, boss: true, gold: 100, xp: 50, count: 1
     }];
     party.bossPhase = true; 
@@ -1131,7 +1138,7 @@ function startEnemyTurnLoop(partyId) {
         // ⚡ УРОН МОНСТРА (Защита вычитается, минимум 1)
         const targetStats = calcStats(target);
         let baseDmg = enemy.atk * (0.8 + Math.random() * 0.4);
-        let finalDmg = Math.max(1, Math.round(baseDmg - targetStats.def)); // ⚡ Вычитаем всю защиту игрока, но не меньше 1
+        let finalDmg = Math.max(1, Math.round(baseDmg - targetStats.def));
         
         if (isMassive) finalDmg = Math.floor(finalDmg * 1.5);
 

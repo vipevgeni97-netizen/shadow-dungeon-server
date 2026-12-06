@@ -16,24 +16,35 @@ const parties = {};
 const players = {}; 
 const activeCrafts = {}; 
 const activeWorkshop = {}; 
-const auctionLots = {}; // ⚡ Память для лотов аукциона
+const auctionLots = {}; 
+
+// ⚡ Глобальный Мировой Босс
+let worldBoss = {
+    active: false,
+    hp: 0,
+    maxHp: 0,
+    endTime: 0,
+    damageStats: {},
+    playersInFight: [],
+    name: "Древний Ужас",
+    icon: "👁️",
+    atk: 500,
+    def: 20
+};
 
 // --- ЗАГРУЗКА / СОХРАНЕНИЕ В БАЗУ ---
 
 async function loadAllDataFromDB() {
     if (!supabase) return;
     try {
-        // Загружаем бои
         const { data: partiesData } = await supabase.from('active_parties').select('*');
         partiesData?.forEach(row => { if (row.data && row.data.id) parties[row.id] = row.data; });
-        console.log(`📦 Загружено ${partiesData?.length || 0} активных боев.`);
         
-        // Загружаем аукцион
         const { data: lotsData } = await supabase.from('auction_lots').select('*');
         lotsData?.forEach(row => { if (row.data) auctionLots[row.id] = row.data; });
-        console.log(`📦 Загружено ${lotsData?.length || 0} лотов аукциона.`);
+        
+        console.log(`📦 Загружено ${partiesData?.length || 0} боев, ${lotsData?.length || 0} лотов.`);
 
-        // Запускаем таймеры для боев
         for (const pId in parties) {
             if (parties[pId] && parties[pId].status === 'in_progress') startEnemyTurnLoop(pId);
         }
@@ -43,17 +54,45 @@ async function loadAllDataFromDB() {
 }
 loadAllDataFromDB();
 
-// Автосохранение
 setInterval(async () => {
     if (!supabase) return;
     try {
         const pArray = Object.values(parties);
         for (const p of pArray) { if (p && p.id) await supabase.from('active_parties').upsert({ id: p.id, data: p }); }
-        
         const lArray = Object.values(auctionLots);
         for (const l of lArray) { await supabase.from('auction_lots').upsert({ id: l.id, data: l }); }
     } catch (e) {}
 }, 10000);
+
+// ⚡ СПАВН МИРОВОГО БОССА
+function spawnWorldBoss() {
+    worldBoss = {
+        active: true,
+        hp: 500000,
+        maxHp: 500000,
+        endTime: Date.now() + 20 * 60 * 1000,
+        damageStats: {},
+        playersInFight: [],
+        name: "Древний Ужас",
+        icon: "👁️",
+        atk: 500,
+        def: 20
+    };
+    io.emit('world_boss_spawned', worldBoss);
+    console.log('🚨 МИРОВОЙ БОСС ПОЯВИЛСЯ!');
+
+    setTimeout(() => {
+        if (worldBoss.active) {
+            worldBoss.active = false;
+            io.emit('world_boss_failed');
+            console.log('💀 Мировой Босс ушел. Игроки не успели.');
+        }
+    }, 20 * 60 * 1000);
+}
+
+// Для теста: запускаем босса через 10 секунд после старта
+setTimeout(spawnWorldBoss, 10000);
+
 
 io.on('connection', (socket) => {
     console.log('🔌 Игрок подключился:', socket.id);
@@ -78,6 +117,42 @@ io.on('connection', (socket) => {
         if (!supabase || !playerData || !playerData.charId) return;
         players[playerData.charId] = playerData; 
         try { await supabase.from('players').upsert({ char_id: playerData.charId, data: playerData }); } catch (e) {}
+    });
+
+    // ================= МИРОВОЙ БОСС =================
+    socket.on('join_world_boss', () => {
+        if (!worldBoss.active) return socket.emit('craft_error', 'Босс уже мертв или ушел!');
+        if (!worldBoss.playersInFight.includes(socket.data.charId)) {
+            worldBoss.playersInFight.push(socket.data.charId);
+        }
+        socket.emit('world_boss_state', worldBoss);
+    });
+
+    socket.on('attack_world_boss', () => {
+        if (!worldBoss.active) return;
+        const charId = socket.data.charId;
+        if (!worldBoss.playersInFight.includes(charId)) return;
+
+        const p = players[charId];
+        if (!p) return;
+
+        const st = calcStats(p);
+        let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - worldBoss.def * 0.5));
+        const isCrit = Math.random() < st.crit;
+        if (isCrit) dmg = Math.floor(dmg * 1.7);
+
+        worldBoss.hp = Math.max(0, worldBoss.hp - dmg);
+        
+        if (!worldBoss.damageStats[charId]) worldBoss.damageStats[charId] = 0;
+        worldBoss.damageStats[charId] += dmg;
+
+        io.emit('world_boss_damage', { charId, name: p.name, dmg, isCrit, newHp: worldBoss.hp });
+
+        if (worldBoss.hp === 0) {
+            worldBoss.active = false;
+            const loot = [genItem(3, 'unique'), genItem(3, 'rare')];
+            io.emit('world_boss_defeated', { topDmg: worldBoss.damageStats, loot: loot });
+        }
     });
 
     // ================= КУЗНИЦА =================

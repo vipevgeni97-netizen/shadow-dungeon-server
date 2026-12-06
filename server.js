@@ -17,23 +17,57 @@ io.on('connection', (socket) => {
         console.log(`🆔 Установлен charId: ${charId} для сокета ${socket.id}`);
     });
     
+    // ⚡ ВОССТАНОВЛЕНИЕ ПОСЛЕ РЕКОННЕКТА (Обновление страницы)
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
-        console.log(`🔄 Реконнект игрока: ${data.name} (${data.charId})`);
-        for (const partyId in parties) {
-            const party = parties[partyId];
+        console.log(`🔄 Реконнект игрока: ${data.name} (${data.charId}). Ищем группу: ${data.partyId || 'не указана'}`);
+        
+        let targetPartyId = data.partyId;
+        
+        // Если partyId не передан, ищем по charId
+        if (!targetPartyId) {
+            for (const pId in parties) {
+                if (parties[pId].members.some(m => m.id === data.charId)) {
+                    targetPartyId = pId;
+                    break;
+                }
+            }
+        }
+
+        if (targetPartyId && parties[targetPartyId]) {
+            const party = parties[targetPartyId];
             const member = party.members.find(m => m.id === data.charId);
+            
             if (member) {
                 member.socketId = socket.id;
                 member.offline = false;
+                socket.join(targetPartyId);
                 broadcastToParty(party, 'party_updated', party);
-                console.log(`✅ Игрок ${data.name} восстановлен в группе ${partyId}`);
-                break;
+                socket.emit('party_updated', party);
+                console.log(`✅ Игрок ${data.name} восстановлен в группе ${targetPartyId}`);
+            } else {
+                // Если группы нет, но игрок хочет в неё попасть (например, после перезагрузки)
+                party.members.push({ 
+                    id: data.charId, socketId: socket.id, name: data.name, 
+                    hp: data.hp || 1000, maxHp: data.maxHp || 1000, lvl: data.lvl || 1, 
+                    cls: data.cls || 'warrior', race: data.race || 'human', 
+                    atk: data.atk || 10, def: data.def || 5, crit: data.crit || 0.05, 
+                    equip: data.equip || {}, 
+                    offline: false, dead: false 
+                });
+                socket.join(targetPartyId);
+                broadcastToParty(party, 'party_updated', party);
+                socket.emit('party_updated', party);
+                console.log(`✅ Игрок ${data.name} добавлен в существующую группу ${targetPartyId}`);
             }
+        } else {
+            // Если группы нет, сбрасываем данные у клиента
+            socket.emit('left_success');
         }
     });
 
+    // ⚡ СОЗДАНИЕ ГРУППЫ
     socket.on('create_party', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
@@ -89,6 +123,7 @@ io.on('connection', (socket) => {
         }
     });
 
+    // ⚡ СТАРТ ПОДЗЕМЕЛЬЯ
     socket.on('start_dungeon', (partyId) => {
         const party = parties[partyId];
         if (!party || party.leaderId !== socket.data.charId || party.status === 'in_progress') return;
@@ -118,8 +153,13 @@ io.on('connection', (socket) => {
         console.log(`⚔️ Бой начат в группе ${partyId}`);
     });
 
-    // ⚡ АТАКА (Поиск группы по charId)
+    // ⚡ АТАКА (С защитой от потери charId)
     socket.on('player_attack', (data) => {
+        if (!socket.data.charId && data.charId) {
+            socket.data.charId = data.charId;
+            console.log(`🆔 charId восстановлен из пакета: ${data.charId}`);
+        }
+        
         console.log('📥 Получена атака. Отправитель:', socket.data.charId);
         
         let party = null;
@@ -139,17 +179,14 @@ io.on('connection', (socket) => {
             return; 
         }
 
-        const attacker = party.members.find(m => m.id === socket.data.charId);
+        const attacker = party.members.find(m => m.id === socket.data.charId) || party.members[0];
         if (!attacker || attacker.dead) { 
-            console.log('❌ Атакующий мертв или не найден'); 
+            console.log('❌ Атакующий мертв'); 
             return; 
         }
 
         let enemy = party.enemies.find(e => e.id === data.enemyId && e.hp > 0);
-        if (!enemy) {
-            console.log('⚠️ Указанная цель мертва. Ищем живого...');
-            enemy = party.enemies.find(e => e.hp > 0); 
-        }
+        if (!enemy) enemy = party.enemies.find(e => e.hp > 0); 
         if (!enemy) { 
             console.log('❌ Нет живых врагов'); 
             return; 
@@ -170,8 +207,12 @@ io.on('connection', (socket) => {
         });
     });
 
-    // ⚡ СКИЛЛЫ (Поиск группы по charId)
+    // ⚡ СКИЛЛЫ (С защитой от потери charId)
     socket.on('use_skill', (data) => {
+        if (!socket.data.charId && data.charId) {
+            socket.data.charId = data.charId;
+        }
+        
         console.log('📥 Получен скилл:', data.skillId, 'от', socket.data.charId);
         
         let party = null;
@@ -182,12 +223,9 @@ io.on('connection', (socket) => {
             }
         }
         
-        if (!party || party.status !== 'in_progress') { 
-            console.log('❌ Группа не найдена или бой не идет'); 
-            return; 
-        }
+        if (!party || party.status !== 'in_progress') return;
 
-        const attacker = party.members.find(m => m.id === socket.data.charId);
+        const attacker = party.members.find(m => m.id === socket.data.charId) || party.members[0];
         if (!attacker || attacker.dead) return;
 
         let enemy = party.enemies.find(e => e.id === data.targetId && e.hp > 0);
@@ -197,8 +235,6 @@ io.on('connection', (socket) => {
         let dmg = Math.max(1, Math.round(data.playerAtk * 2.0 - enemy.def * 0.5));
         enemy.hp = Math.max(0, enemy.hp - dmg);
         if (enemy.hp === 0) enemy.dead = true;
-
-        console.log(`✨ ${data.casterName} использует ${data.skillId}, урон: ${dmg}`);
 
         broadcastToParty(party, 'enemy_hit', { 
             enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, 
@@ -368,6 +404,23 @@ function broadcastToParty(party, event, data) {
         if (s) io.to(s.id).emit(event, data);
     });
 }
+
+// ⚡ Очистка неактивных групп
+setInterval(() => {
+    for (const partyId in parties) {
+        const party = parties[partyId];
+        const allOffline = party.members.every(m => m.offline);
+        if (allOffline) {
+            party.emptySince = party.emptySince || Date.now();
+            if (Date.now() - party.emptySince > 5 * 60 * 1000) { // 5 минут
+                console.log(`🗑️ Удалена неактивная группа ${partyId}`);
+                delete parties[partyId];
+            }
+        } else {
+            party.emptySince = null;
+        }
+    }
+}, 60000);
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log(`Сервер запущен на порту ${PORT}`));

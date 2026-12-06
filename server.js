@@ -526,77 +526,104 @@ io.on('connection', (socket) => {
     });
 
     socket.on('player_attack', (data) => {
-    console.log(`📥 Получен удар от ${socket.data.charId}. Ищем группу...`);
-       
-        let party = null;
-        let charId = socket.data.charId || data.charId;
+    // 📥 ЛОГ: Проверяем, дошел ли удар до сервера
+    console.log(`📥 Получен удар от ${socket.data.charId || data.charId}. Ищем группу...`);
+    
+    let party = null;
+    let charId = socket.data.charId || data.charId;
 
-        for (const pId in parties) {
-            if (parties[pId].members.some(m => m.id === charId)) { 
-                party = parties[pId]; 
-                break; 
-            }
+    // 1. Ищем группу, в которой состоит игрок
+    for (const pId in parties) {
+        if (parties[pId].members.some(m => m.id === charId)) { 
+            party = parties[pId]; 
+            break; 
         }
+    }
 
-        if (!party || party.status !== 'in_progress') {
-            return socket.emit('party_lost');
+    // 2. Если группу не нашли или бой не идет
+    if (!party || party.status !== 'in_progress') {
+        console.log(`❌ Ошибка: Группа для ${charId} не найдена или статус не in_progress!`);
+        return socket.emit('party_lost');
+    }
+
+    // 3. Ищем атакующего
+    const attacker = party.members.find(m => m.id === charId);
+    if (!attacker) {
+        console.log(`❌ Ошибка: Игрок ${charId} не найден в списке участников группы!`);
+        return;
+    }
+    if (attacker.dead) return; // Если мертв, молча выходим
+
+    // 4. Ищем врага
+    let enemy = party.enemies.find(e => e.id === data.enemyId && e.hp > 0);
+    if (!enemy) enemy = party.enemies.find(e => e.hp > 0); // Если цель умерла, бьем первого живого
+    
+    if (!enemy) {
+        console.log(`❌ Ошибка: На поле боя нет живых врагов!`);
+        return; 
+    }
+
+    // 5. Проверка на уклонение
+    if (enemy.evasive && Math.random() < 0.25) {
+        return broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: false, attackerName: 'Промах!', dmg: 0, isCrit: false });
+    }
+    
+    // 6. Проверка неуязвимости босса
+    if (party.bossPhase && party.invuln && enemy.boss) return; 
+
+    // 7. Считаем урон
+    const st = calcStats(attacker); 
+    let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - enemy.def * 0.6));
+    const isCrit = Math.random() < st.crit; 
+    if (isCrit) dmg = Math.floor(dmg * 1.7);
+
+    // 8. Обработка Тёмного сета (Удар из тени)
+    if (attacker.shadowBuff) {
+        const shadowSet = getSetBonus(attacker.equip, 'Тёмный');
+        if (shadowSet.bonus > 0) {
+            dmg = Math.floor(dmg * (1 + shadowSet.bonus));
+            broadcastToParty(party, 'system_msg', { text: `🌑 ${attacker.name} наносит усиленный удар из тени!` });
         }
+        attacker.shadowBuff = false;
+    }
 
-        const attacker = party.members.find(m => m.id === charId);
-        if (!attacker || attacker.dead) return;
+    // 9. Наносим урон
+    enemy.hp = Math.max(0, enemy.hp - dmg);
+    console.log(`⚔️ ${attacker.name} нанес ${enemy.name} ${dmg} урона. Осталось HP: ${enemy.hp} / ${enemy.maxHp}`);
+    
+    // 10. Обработка Кровавого сета (Вампиризм)
+    const bloodSet = getSetBonus(attacker.equip, 'Кровавый');
+    if (bloodSet.bonus > 0) {
+        const healAmt = Math.floor(dmg * bloodSet.bonus);
+        attacker.hp = Math.min(st.hpMax, attacker.hp + healAmt);
+        broadcastToParty(party, 'system_msg', { text: `🩸 ${attacker.name} восстанавливает ${healAmt} HP!` });
+    }
 
-        let enemy = party.enemies.find(e => e.id === data.enemyId && e.hp > 0);
-        if (!enemy) enemy = party.enemies.find(e => e.hp > 0); 
-        if (!enemy) return; 
-
-        if (enemy.evasive && Math.random() < 0.25) {
-            return broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: false, attackerName: 'Промах!', dmg: 0, isCrit: false });
+    // 11. Проверка на смерть моба / стака
+    if (enemy.hp === 0 && enemy.count > 1) {
+        // Моб был в стаке, уменьшаем счетчик
+        enemy.count--;
+        enemy.hp = enemy.maxHp;
+        broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
+    } else if (enemy.hp === 0 && enemy.count <= 1) {
+        // Моб окончательно умер
+        enemy.dead = true;
+        if (enemy.bomber) {
+            let bDmg = Math.round((8 + 2 * party.dungeonId) * (1 + Math.random() * 0.4));
+            attacker.hp = Math.max(0, attacker.hp - bDmg);
+            if (attacker.hp === 0) attacker.dead = true;
+            broadcastToParty(party, 'player_hit', { targetId: attacker.id, newHp: attacker.hp, isDead: attacker.dead, attackerName: `${enemy.name} (Взрыв)`, dmg: bDmg });
         }
-        if (party.bossPhase && party.invuln && enemy.boss) return; 
+        socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
+    }
 
-        const st = calcStats(attacker); 
-        let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - enemy.def * 0.6));
-        const isCrit = Math.random() < st.crit; 
-        if (isCrit) dmg = Math.floor(dmg * 1.7);
-
-        if (attacker.shadowBuff) {
-            const shadowSet = getSetBonus(attacker.equip, 'Тёмный');
-            if (shadowSet.bonus > 0) {
-                dmg = Math.floor(dmg * (1 + shadowSet.bonus));
-                broadcastToParty(party, 'system_msg', { text: `🌑 ${attacker.name} наносит усиленный удар из тени!` });
-            }
-            attacker.shadowBuff = false;
-        }
-
-        enemy.hp = Math.max(0, enemy.hp - dmg);
-        
-        const bloodSet = getSetBonus(attacker.equip, 'Кровавый');
-        if (bloodSet.bonus > 0) {
-            const healAmt = Math.floor(dmg * bloodSet.bonus);
-            attacker.hp = Math.min(st.hpMax, attacker.hp + healAmt);
-            broadcastToParty(party, 'system_msg', { text: `🩸 ${attacker.name} восстанавливает ${healAmt} HP!` });
-        }
-
-        if (enemy.hp === 0 && enemy.count > 1) {
-            enemy.count--;
-            enemy.hp = enemy.maxHp;
-            broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
-        } else if (enemy.hp === 0 && enemy.count <= 1) {
-            enemy.dead = true;
-            if (enemy.bomber) {
-                let bDmg = Math.round((8 + 2 * party.dungeonId) * (1 + Math.random() * 0.4));
-                attacker.hp = Math.max(0, attacker.hp - bDmg);
-                if (attacker.hp === 0) attacker.dead = true;
-                broadcastToParty(party, 'player_hit', { targetId: attacker.id, newHp: attacker.hp, isDead: attacker.dead, attackerName: `${enemy.name} (Взрыв)`, dmg: bDmg });
-            }
-            socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
-        }
-
-        broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, attackerName: attacker.name, dmg: dmg, isCrit: isCrit });
-        checkBossPhase(party, enemy);
-        checkWaveCleared(party);
-    });
-
+    // 12. Отправляем результат всем в группе
+    broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, attackerName: attacker.name, dmg: dmg, isCrit: isCrit });
+    
+    // 13. Проверяем фазы босса и очистку волны
+    checkBossPhase(party, enemy);
+    checkWaveCleared(party);
+});
     socket.on('use_skill', (data) => {
         let party = null;
         let charId = socket.data.charId || data.charId;

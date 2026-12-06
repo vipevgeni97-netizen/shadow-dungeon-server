@@ -720,9 +720,22 @@ function spawnWave(party) {
 function checkWaveCleared(party) {
     if (party.status !== 'in_progress') return;
     const allDead = party.enemies.every(e => e.hp <= 0 || e.dead);
+    
     if (party.enemies.length > 0 && allDead) {
         party.wave++;
         const d = party.dungeonData;
+        
+        // Если это была последняя волна с боссом
+        if (party.bossPhase) {
+            party.status = 'finished';
+            broadcastToParty(party, 'dungeon_finished', { 
+                loot: [genItem(1, 'rare'), genItem(1, 'improved')], // ⚡ ТУТ МОЖНО СДЕЛАТЬ БОЛЕЕ УМНЫЙ ЛУТ
+                skulls: Math.floor(Math.random() * 10) + 5
+            });
+            clearInterval(party.enemyInterval);
+            return;
+        }
+
         if (party.wave >= (d.waves ? d.waves.length : 0)) {
             spawnBoss(party);
         } else {

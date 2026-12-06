@@ -31,9 +31,9 @@ let worldBoss = {
     atk: 500,
     def: 20
 };
+let worldBossAttackInterval = null;
 
 // --- ЗАГРУЗКА / СОХРАНЕНИЕ В БАЗУ ---
-
 async function loadAllDataFromDB() {
     if (!supabase) return;
     try {
@@ -64,12 +64,14 @@ setInterval(async () => {
     } catch (e) {}
 }, 10000);
 
-// ⚡ СПАВН МИРОВОГО БОССА
+// ⚡ СПАВН И ЛОГИКА МИРОВОГО БОССА
 function spawnWorldBoss() {
+    if (worldBoss.active) return; // Уже активен
+
     worldBoss = {
         active: true,
-        hp: 500000,
-        maxHp: 500000,
+        hp: 100000, // Сделал 100к для теста, чтобы быстрее убить
+        maxHp: 100000,
         endTime: Date.now() + 20 * 60 * 1000,
         damageStats: {},
         playersInFight: [],
@@ -81,16 +83,42 @@ function spawnWorldBoss() {
     io.emit('world_boss_spawned', worldBoss);
     console.log('🚨 МИРОВОЙ БОСС ПОЯВИЛСЯ!');
 
+    // Босс атакует игроков каждые 4 секунды
+    if (worldBossAttackInterval) clearInterval(worldBossAttackInterval);
+    worldBossAttackInterval = setInterval(() => {
+        if (!worldBoss.active) { clearInterval(worldBossAttackInterval); return; }
+        
+        // Выбираем случайную цель среди тех, кто в бою
+        const alivePlayers = worldBoss.playersInFight.filter(id => players[id] && players[id].hp > 0);
+        if (alivePlayers.length === 0) return;
+
+        const targetId = alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
+        const target = players[targetId];
+        const st = calcStats(target);
+        
+        let dmg = Math.max(1, Math.round(worldBoss.atk * (0.8 + Math.random() * 0.4) - st.def * 0.5));
+        target.hp = Math.max(0, target.hp - dmg);
+
+        io.emit('world_boss_player_hit', { targetId, name: target.name, dmg, newHp: target.hp, isDead: target.hp <= 0 });
+        
+        if (target.hp <= 0) {
+            // Игрок умер, выкидываем его из списка
+            worldBoss.playersInFight = worldBoss.playersInFight.filter(id => id !== targetId);
+        }
+    }, 4000);
+
+    // Таймер окончания боя
     setTimeout(() => {
         if (worldBoss.active) {
             worldBoss.active = false;
+            clearInterval(worldBossAttackInterval);
             io.emit('world_boss_failed');
-            console.log('💀 Мировой Босс ушел. Игроки не успели.');
+            console.log('💀 Мировой Босс ушел.');
         }
     }, 20 * 60 * 1000);
 }
 
-// Для теста: запускаем босса через 10 секунд после старта
+// Для теста: запускаем босса через 10 секунд
 setTimeout(spawnWorldBoss, 10000);
 
 
@@ -110,6 +138,8 @@ io.on('connection', (socket) => {
             } else {
                 socket.emit('player_loaded', null); 
             }
+            // ⚡ Отправляем статус босса сразу при входе
+            socket.emit('world_boss_status', worldBoss);
         } catch (e) { socket.emit('player_loaded', null); }
     });
 
@@ -134,7 +164,7 @@ io.on('connection', (socket) => {
         if (!worldBoss.playersInFight.includes(charId)) return;
 
         const p = players[charId];
-        if (!p) return;
+        if (!p || p.hp <= 0) return; // Мертвые не бьют
 
         const st = calcStats(p);
         let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - worldBoss.def * 0.5));
@@ -146,12 +176,29 @@ io.on('connection', (socket) => {
         if (!worldBoss.damageStats[charId]) worldBoss.damageStats[charId] = 0;
         worldBoss.damageStats[charId] += dmg;
 
+        // Рассылаем урон ВСЕМ игрокам
         io.emit('world_boss_damage', { charId, name: p.name, dmg, isCrit, newHp: worldBoss.hp });
 
         if (worldBoss.hp === 0) {
             worldBoss.active = false;
-            const loot = [genItem(3, 'unique'), genItem(3, 'rare')];
-            io.emit('world_boss_defeated', { topDmg: worldBoss.damageStats, loot: loot });
+            clearInterval(worldBossAttackInterval);
+            
+            // Выдаем награды только участникам
+            worldBoss.playersInFight.forEach(pid => {
+                if (players[pid]) {
+                    const loot = [genItem(3, 'unique'), genItem(3, 'rare')];
+                    if (!players[pid].inv) players[pid].inv = [];
+                    loot.forEach(it => players[pid].inv.push(it));
+                    
+                    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === pid);
+                    if (s) {
+                        s.emit('world_boss_defeated', { loot: loot });
+                        s.emit('save_player', players[pid]);
+                    }
+                }
+            });
+            io.emit('world_boss_failed'); // Чтобы закрыть экран у тех, кто не получил награду (наблюдатели)
+            console.log('🏆 Мировой Босс убит!');
         }
     });
 

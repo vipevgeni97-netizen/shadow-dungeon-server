@@ -44,7 +44,6 @@ async function loadAllDataFromDB() {
         const { data: lotsData } = await supabase.from('auction_lots').select('*');
         lotsData?.forEach(row => { if (row.data) auctionLots[row.id] = row.data; });
         
-       
     } catch (e) { 
         console.error('❌ Ошибка загрузки из БД:', e.message); 
     }
@@ -540,7 +539,6 @@ io.on('connection', (socket) => {
                 member.offline = false;
                 socket.join(party.id);
                 
-                
                 socket.emit('party_updated', party);
                 
                 if (party.status === 'in_progress') {
@@ -548,8 +546,6 @@ io.on('connection', (socket) => {
                     socket.emit('dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, wave: party.wave } });
                 }
             }
-        } else {
-            
         }
     });
 
@@ -665,12 +661,17 @@ io.on('connection', (socket) => {
         }
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
-        let atkValue = data.playerAtk || 10; 
-        let critValue = data.crit || 0.05;
+        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА (только статы, никаких уровней)
+        let atkValue = Number(data.playerAtk) || 10; 
+        let critValue = Number(data.crit) || 0.05;
 
-        let dmg = Math.max(1, Math.round(atkValue * (0.85 + Math.random() * 0.3) - enemy.def * 0.6));
+        let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
+        let finalDmg = Math.max(1, Math.round(baseDmg - (enemy.def * 0.5))); // Вычитаем половину защиты моба
+
         const isCrit = Math.random() < critValue; 
-        if (isCrit) dmg = Math.floor(dmg * 1.7);
+        if (isCrit) finalDmg = Math.floor(finalDmg * 1.7);
+        
+        let dmg = finalDmg; 
 
         if (attacker.shadowBuff) {
             const shadowSet = getSetBonus(attacker.equip, 'Тёмный');
@@ -694,7 +695,6 @@ io.on('connection', (socket) => {
             enemy.count--;
             enemy.hp = enemy.maxHp;
             
-            // ⚡ ОЧИСТКА ДАННЫХ
             const hitData = {
                 enemyId: String(enemy.id),
                 newHp: Number(enemy.hp) || 0,
@@ -718,7 +718,6 @@ io.on('connection', (socket) => {
             socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
         }
 
-        // ⚡ ОЧИСТКА ДАННЫХ
         const hitData = {
             enemyId: String(enemy.id),
             newHp: Number(enemy.hp) || 0,
@@ -1130,20 +1129,22 @@ function startEnemyTurnLoop(partyId) {
             if (party.bossTurn % 7 === 0) isMassive = true;
         }
 
+        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА ДЛЯ МОНСТРОВ
         const targetStats = calcStats(target);
-        let dmg = Math.max(1, Math.round(enemy.atk * (0.8 + Math.random() * 0.4) - targetStats.def * 0.5));
-        if (isMassive) dmg = Math.floor(dmg * 1.5);
+        let baseDmg = enemy.atk * (0.8 + Math.random() * 0.4);
+        let finalDmg = Math.max(1, Math.round(baseDmg - (targetStats.def * 0.5))); // Вычитаем половину защиты игрока
+        
+        if (isMassive) finalDmg = Math.floor(finalDmg * 1.5);
 
-        target.hp = Math.max(0, target.hp - dmg);
+        target.hp = Math.max(0, target.hp - finalDmg);
         if (target.hp === 0) target.dead = true;
 
-        const safeDmg = Number(dmg) || 1; 
         broadcastToParty(party, 'player_hit', { 
             targetId: String(target.id), 
             newHp: Number(target.hp) || 0, 
             isDead: !!target.dead, 
             attackerName: String(enemy.name), 
-            dmg: safeDmg, 
+            dmg: finalDmg, 
             isMassive: !!isMassive
         });
 

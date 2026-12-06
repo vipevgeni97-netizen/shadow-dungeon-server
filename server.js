@@ -17,7 +17,7 @@ io.on('connection', (socket) => {
         console.log(`🆔 Установлен charId: ${charId} для сокета ${socket.id}`);
     });
     
-    // ⚡ ВОССТАНОВЛЕНИЕ ПОСЛЕ РЕКОННЕКТА
+    // ⚡ ВОССТАНОВЛЕНИЕ ПОСЛЕ РЕКОННЕКТА (Обновление страницы)
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
@@ -44,7 +44,20 @@ io.on('connection', (socket) => {
                 socket.join(targetPartyId);
                 broadcastToParty(party, 'party_updated', party);
                 socket.emit('party_updated', party);
-                console.log(`✅ Игрок ${data.name} восстановлен в группе ${targetPartyId}`);
+                
+                // ⚡ ВОССТАНОВЛЕНИЕ БОЯ (Если он идет)
+                if (party.status === 'in_progress') {
+                    socket.emit('dungeon_resumed', {
+                        battleState: {
+                            foes: party.enemies,
+                            partyMembers: party.members,
+                            dungeonName: party.dungeonData ? party.dungeonData.name : 'Подземелье',
+                            wave: party.wave + 1
+                        }
+                    });
+                    console.log(`🔄 Игрок ${data.name} возвращен в бой.`);
+                }
+                
             } else {
                 party.members.push({ 
                     id: data.charId, socketId: socket.id, name: data.name, 
@@ -168,7 +181,7 @@ io.on('connection', (socket) => {
             
             if (!party) { 
                 console.log('❌ Группа не найдена для', socket.data.charId); 
-                socket.emit('party_lost'); // ⚡ Говорим клиенту, что группа потеряна
+                socket.emit('party_lost');
                 return; 
             }
             if (party.status !== 'in_progress') { 

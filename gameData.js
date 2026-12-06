@@ -1,4 +1,19 @@
 // gameData.js
+
+const RACES = {
+ human:{name:'Человек',icon:'🧑',desc:'+10% ко всему опыту.',hp:1,mp:1,atk:1,def:1,crit:.08,xp:1.1},
+ elf:{name:'Эльф',icon:'🧝',desc:'+30% маны, +7% крита.',hp:.9,mp:1.3,atk:1.05,def:.9,crit:.15,xp:1},
+ dwarf:{name:'Дворф',icon:'🧔',desc:'+25% HP, +20% защиты.',hp:1.25,mp:.9,atk:1,def:1.2,crit:.06,xp:1},
+ orc:{name:'Орк',icon:'👹',desc:'+20% атаки, −10% маны.',hp:1.05,mp:.9,atk:1.2,def:.95,crit:.07,xp:1}
+};
+
+const CLASSES = {
+ warrior:{name:'Воин',icon:'⚔️',hp:1.35,mp:.8,atk:1.1,def:1.35,crit:.05},
+ archer:{name:'Лучник',icon:'🏹',hp:1,mp:1,atk:1.2,def:.9,crit:.22},
+ mage:{name:'Маг',icon:'🔮',hp:.8,mp:1.5,atk:1.3,def:.75,crit:.1},
+ priest:{name:'Жрец',icon:'✨',hp:1.1,mp:1.3,atk:.95,def:1.1,crit:.06}
+};
+
 const DUNGEONS = [
  {id:1,name:'Тёмные катакомбы',icon:'⚰️',reqLvl:1,count:10,mult:1, mobs:['Скелет-разведчик','Скелет-жрец','Зомби','Гниющий паук','Пещерная жаба'], micons:['💀','🧙','🧟','🕷️','🐸'], boss:'Жироклык, вожак крыс',bicon:'🐀', waves:[{count:2,note:'Разминка.'},{count:3,note:'Скелет-жрец лечит.'},{count:3,note:'Пауки и жабы.'}], skullRange:[2,15]},
  {id:2,name:'Забытые шахты',icon:'⛏️',reqLvl:3,count:12,mult:1.7, mobs:['Гоблин-вор','Каменный голем','Паук-ядерник','Гнолл','Теневой змей'], micons:['👺','🗿','🕷️','👹','🐍'], boss:'Король гоблинов Крибл',bicon:'👑', waves:[{count:2,note:'Воры и гноллы.'},{count:3,note:'Голем.'},{count:4,note:'Змей.'}], skullRange:[6,30]},
@@ -111,25 +126,30 @@ function generateBossLoot(dungeon, diffKey, stage) {
             loot.push(genItem(0, 'rare', false, adj));
             if (Math.random() < 0.80) loot.push(genItem(0, 'rare', false, adj));
             else loot.push(genItem(0, 'unique', false, adj));
-        } else if (did === 4) { 
+        }
+        else if (did === 4) { 
             loot.push(genItem(0, 'rare', false, adj));
             if (Math.random() < 0.60) loot.push(genItem(0, 'rare', false, adj));
             else loot.push(genItem(0, 'improved', false, adj));
-        } else if (did === 5) { 
+        }
+        else if (did === 5) { 
             loot.push(genItem(0, 'rare', false, adj));
             if (Math.random() < 0.40) loot.push(genItem(0, 'rare', false, adj));
             else loot.push(genItem(0, 'improved', false, adj));
-        } else if (did === 6) { 
+        }
+        else if (did === 6) { 
             if (stage === 2) { loot.push(genItem(0, 'unique', false, adj)); } 
             else {
                 loot.push(genItem(0, 'rare', false, adj));
                 if (Math.random() < 0.50) loot.push(genItem(0, 'rare', false, adj));
                 else loot.push(genItem(0, 'improved', false, adj));
             }
-        } else if (did === 7) { 
+        }
+        else if (did === 7) { 
             loot.push(genItem(0, 'rare', false, adj)); 
             loot.push(genItem(0, 'rare', false, adj)); 
-        } else if (did === 8) { 
+        }
+        else if (did === 8) { 
             loot.push(genItem(0, 'rare', false, adj));
             let r = Math.random();
             if (r < 0.10) loot.push(genItem(0, 'unique', false, adj)); 
@@ -140,8 +160,77 @@ function generateBossLoot(dungeon, diffKey, stage) {
     return loot;
 }
 
+// ⚡ НОВОЕ: РАСЧЕТ СТАТОВ НА СЕРВЕРЕ
+function baseStats(p) {
+    const r = RACES[p.race] || RACES.human;
+    const c = CLASSES[p.cls] || CLASSES.warrior;
+    const st = p.stats || {hp:0,mp:0,atk:0,def:0,crit:0};
+    return {
+        hpMax: Math.floor((60*r.hp*c.hp + st.hp*18*r.hp) * 10),
+        mpMax: Math.floor(30*r.mp*c.mp + st.mp*9*r.mp),
+        atk: Math.floor(12*r.atk*c.atk + st.atk*3*r.atk),
+        def: Math.floor(5*r.def*c.def + st.def*1.6*r.def),
+        crit: Math.min(.6, r.crit + c.crit + st.crit*.01)
+    };
+}
+
+function gearStats(p) {
+    let atk=0, def=0, hpB=0, mpB=0, crit=0;
+    if (!p.equip) return {atk, def, hpB, mpB, crit};
+    for(const s of ['weapon', 'armor', 'amulet']){
+        const it = p.equip[s];
+        if(!it) continue;
+        if(it.reqLvl && p.lvl < it.reqLvl) continue;
+        atk += it.atk||0; def += it.def||0; hpB += it.hp||0; mpB += it.mp||0;
+        crit += (it.luck ? it.luck/100 : (it.crit||0));
+    }
+    return {atk, def, hpB, mpB, crit};
+}
+
+function calcStats(p) {
+    const b = baseStats(p);
+    const g = gearStats(p);
+    return {
+        hpMax: b.hpMax + g.hpB,
+        mpMax: b.mpMax + g.mpB,
+        atk: b.atk + g.atk,
+        def: b.def + g.def,
+        crit: Math.min(1, b.crit + g.crit)
+    };
+}
+
+// ⚡ НОВОЕ: ФУНКЦИЯ СЕТОВ
+function getSetBonus(equip, adjName) {
+    if (!equip) return { count: 0, bonus: 0 };
+    let count = 0, totalBonus = 0;
+    const slots = ['weapon', 'armor', 'amulet'];
+
+    for (const slot of slots) {
+        const it = equip[slot];
+        if (it && it.adj === adjName) {
+            count++;
+            if (adjName === 'Кровавый') {
+                if (it.rar === 'common') totalBonus += 0.01;
+                else if (it.rar === 'improved') totalBonus += 0.02;
+                else if (it.rar === 'rare') totalBonus += 0.03;
+                else if (it.rar === 'unique') totalBonus += 0.04;
+                else if (it.rar === 'legend') totalBonus += 0.05;
+            } else if (adjName === 'Тёмный') {
+                if (it.rar === 'common') totalBonus += 0.03;
+                else if (it.rar === 'improved') totalBonus += 0.05;
+                else if (it.rar === 'rare') totalBonus += 0.08;
+                else if (it.rar === 'unique') totalBonus += 0.11;
+                else if (it.rar === 'legend') totalBonus += 0.15;
+            }
+        }
+    }
+    return { count, bonus: count >= 3 ? totalBonus : 0 };
+}
+
 module.exports = { 
     DUNGEONS, 
     generateBossLoot, 
-    genItem 
+    genItem,
+    calcStats,     // ⚡ Экспортируем для сервера
+    getSetBonus    // ⚡ Экспортируем для сервера
 };

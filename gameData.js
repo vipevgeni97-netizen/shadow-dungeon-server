@@ -18,11 +18,39 @@ const DUNGEONS = [
  {id:1,name:'Тёмные катакомбы',icon:'⚰️',reqLvl:1,count:10,mult:1, mobs:['Скелет-разведчик','Скелет-жрец','Зомби','Гниющий паук','Пещерная жаба'], micons:['💀','🧙','🧟','🕷️','🐸'], boss:'Жироклык, вожак крыс',bicon:'🐀', waves:[{count:2,note:'Разминка.'},{count:3,note:'Скелет-жрец лечит.'},{count:3,note:'Пауки и жабы.'}], skullRange:[2,15]},
  {id:2,name:'Забытые шахты',icon:'⛏️',reqLvl:3,count:12,mult:1.7, mobs:['Гоблин-вор','Каменный голем','Паук-ядерник','Гнолл','Теневой змей'], micons:['👺','🗿','🕷️','👹','🐍'], boss:'Король гоблинов Крибл',bicon:'👑', waves:[{count:2,note:'Воры и гноллы.'},{count:3,note:'Голем.'},{count:4,note:'Змей.'}], skullRange:[6,30]},
  {id:3,name:'Логово разбойников',icon:'🏴‍☠️',reqLvl:6,count:14,mult:2.5, mobs:['Разбойник','Наёмник','Бандит-лучник','Головорез','Плут'], micons:['🗡️','⚔️','🏹','🔨','🎭'], boss:'Атаман Кровавый Рожок',bicon:'🪝', waves:[{count:3,note:'Плуты.'},{count:3,note:'Лучники!'},{count:4,note:'Головорезы.'}], skullRange:[12,45]},
- {id:4,name:'Расколотый храм',icon:'🕍',reqLvl:9,count:16,mult:3.5, mobs:['Тёмный жрец','Ослеплённый паладин','Служитель тьмы','Светлый элементаль','Еретик'], micons:['🧙','🛡️','👤','✨','🔥'], boss:'Падший епископ',bicon:'⛪', waves:[{count:3,note:'Смешанная волна.'},{count:4,note:'Служители.'},{count:4,note:'Еретики.'}], skullRange:[20,60]},
- {id:5,name:'Огненные глубины',icon:'🌋',reqLvl:12,count:16,mult:4.0, mobs:['Лавовый элементаль','Ифрит','Огненный змей','Демон','Пепельный голем'], micons:['🔥','👺','🐍','😈','🗿'], boss:'Повелитель Пламени',bicon:'🐉', waves:[{count:3,note:'Элементали.'},{count:4,note:'Демоны.'},{count:4,note:'Големы.'}], skullRange:[30,80]},
- {id:6,name:'Руины цивилизации',icon:'🏛️',reqLvl:15,count:18,mult:4.5, mobs:['Древний страж','Мумия','Проклятый идол','Каменная горгулья','Дух-хранитель'], micons:['🗿','🧟','🗿','🦇','👻'], boss:'Первый Император',bicon:'👑', waves:[{count:4,note:'Стражи.'},{count:4,note:'Мумии.'},{count:5,note:'Гаргульи.'}], skullRange:[40,100]},
- {id:7,name:'Замок вампиров',icon:'🏰',reqLvl:18,count:20,mult:5.0, mobs:['Вампир-слуга','Кровавая дева','Призрак замка','Гарпия','Упырь'], micons:['🧛','👩‍🦰','👻','🦅','🧟'], boss:'Граф Носферату',bicon:'🧛‍♂️', waves:[{count:4,note:'Слуги.'},{count:5,note:'Призраки.'},{count:5,note:'Упыри.'}], skullRange:[50,120]},
- {id:8,name:'Сердце Теней',icon:'💀',reqLvl:21,count:22,mult:5.5, mobs:['Теневой охотник','Призрак','Лич','Страж бездны','Некромант'], micons:['👤','👻','💀','🛡️','🧙'], boss:'Владыка Теней',bicon:'💀', waves:[{count:5,note:'Охотники.'},{count:5,note:'Нежить.'},{count:6,note:'Стражи.'}], skullRange:[70,150]}
+ {id:4,name:'Расколотый храм',icon:'🕍',reqLvl:9,count:16,mult:3.5, mobs:['Тёмный жрец','Ослеплённый паладин','Служитель тьмы','Светлый элементаль','Еретик'], micons:['🧙','🛡️','👤','✨','🔥'], boss:'Падший епископ',bicon:'⛪', waves:[{count:3,note:'Смешанная волна.'},{count:4,note:'Служители.'},{count:4,note:'Еретики.'}], skullRange:[20,60],
+  stages: [
+    { name: 'Этап 1: Врата Света', boss: 'Падший епископ', bicon: '⛪', note: 'Осквернитель света.', mult: 3.5 },
+    { name: 'Этап 2: Логово Тьмы', boss: 'Владыка Бездны', bicon: '👁️', note: 'Сама тьма.', mult: 4.0 }
+  ]
+ },
+ {id:5,name:'Огненные глубины',icon:'🌋',reqLvl:12,count:16,mult:4.0, mobs:['Лавовый элементаль','Ифрит','Огненный змей','Демон','Пепельный голем'], micons:['🔥','👺','🐍','😈','🗿'], boss:'Повелитель Пламени',bicon:'🐉', waves:[{count:3,note:'Элементали.'},{count:4,note:'Демоны.'},{count:4,note:'Големы.'}], skullRange:[30,80],
+  stages: [
+    { name: 'Этап 1: Пламя', boss: 'Повелитель Пламени', bicon: '🐉', note: 'Призывает элементалей.', mult: 4.0 },
+    { name: 'Этап 2: Вечная мерзлота', boss: 'Ледяная Королева', bicon: '❄️', note: 'Замораживает.', mult: 4.5 },
+    { name: 'Этап 3: Гнев Небес', boss: 'Повелитель Грозы', bicon: '⚡', note: 'Бьёт молниями.', mult: 5.0 }
+  ]
+ },
+ {id:6,name:'Руины цивилизации',icon:'🏛️',reqLvl:15,count:18,mult:4.5, mobs:['Древний страж','Мумия','Проклятый идол','Каменная горгулья','Дух-хранитель'], micons:['🗿','🧟','🗿','🦇','👻'], boss:'Первый Император',bicon:'👑', waves:[{count:4,note:'Стражи.'},{count:4,note:'Мумии.'},{count:5,note:'Гаргульи.'}], skullRange:[40,100],
+  stages: [
+    { name: 'Этап 1: Залы', boss: 'Каменный Колосс', bicon: '🗿', note: 'Огромное HP.', mult: 4.5 },
+    { name: 'Этап 2: Усыпальница', boss: 'Жрец-Мумия', bicon: '🧟', note: 'Проклинает.', mult: 5.0 },
+    { name: 'Этап 3: Трон', boss: 'Первый Император', bicon: '👑', note: 'Воскрешает стражей.', mult: 5.5 }
+  ]
+ },
+ {id:7,name:'Замок вампиров',icon:'🏰',reqLvl:18,count:20,mult:5.0, mobs:['Вампир-слуга','Кровавая дева','Призрак замка','Гарпия','Упырь'], micons:['🧛','👩‍🦰','👻','🦅','🧟'], boss:'Граф Носферату',bicon:'🧛‍♂️', waves:[{count:4,note:'Слуги.'},{count:5,note:'Призраки.'},{count:5,note:'Упыри.'}], skullRange:[50,120],
+  stages: [
+    { name: 'Этап 1: Врата', boss: 'Мажордом-Упырь', bicon: '🧟', note: 'Отравляет.', mult: 5.0 },
+    { name: 'Этап 2: Бальный зал', boss: 'Граф Носферату', bicon: '🧛‍♂️', note: 'Хилится каждый ход!', mult: 5.5, healBoss: true }
+  ]
+ },
+ {id:8,name:'Сердце Теней',icon:'💀',reqLvl:21,count:22,mult:5.5, mobs:['Теневой охотник','Призрак','Лич','Страж бездны','Некромант'], micons:['👤','👻','💀','🛡️','🧙'], boss:'Владыка Теней',bicon:'💀', waves:[{count:5,note:'Охотники.'},{count:5,note:'Нежить.'},{count:6,note:'Стражи.'}], skullRange:[70,150],
+  stages: [
+    { name: 'Этап 1: Преддверие', boss: 'Страж Бездны', bicon: '🛡️', note: 'Высокая защита.', mult: 5.5 },
+    { name: 'Этап 2: Костяной трон', boss: 'Король-Лич', bicon: '☠️', note: 'Призывает скелетов.', mult: 6.0 },
+    { name: 'Этап 3: Бездна', boss: 'Владыка Теней', bicon: '💀', note: 'Разделяется на 3 копии.', mult: 6.5 }
+  ]
+ }
 ];
 
 const RARITY = [
@@ -160,7 +188,7 @@ function generateBossLoot(dungeon, diffKey, stage) {
     return loot;
 }
 
-// ⚡ НОВОЕ: РАСЧЕТ СТАТОВ НА СЕРВЕРЕ
+// ⚡ РАСЧЕТ СТАТОВ НА СЕРВЕРЕ
 function baseStats(p) {
     const r = RACES[p.race] || RACES.human;
     const c = CLASSES[p.cls] || CLASSES.warrior;
@@ -199,7 +227,7 @@ function calcStats(p) {
     };
 }
 
-// ⚡ НОВОЕ: ФУНКЦИЯ СЕТОВ
+// ⚡ ФУНКЦИЯ СЕТОВ
 function getSetBonus(equip, adjName) {
     if (!equip) return { count: 0, bonus: 0 };
     let count = 0, totalBonus = 0;
@@ -256,16 +284,12 @@ const CRAFTING_DATA = {
   ]
 };
 
-// Обновите экспорт, добавив эти данные:
-module.exports = { 
-    DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus,
-    GATHERING_DATA, CRAFTING_DATA // ⚡ Добавили
-};
-
 module.exports = { 
     DUNGEONS, 
     generateBossLoot, 
     genItem,
-    calcStats,     // ⚡ Экспортируем для сервера
-    getSetBonus    // ⚡ Экспортируем для сервера
+    calcStats, 
+    getSetBonus,
+    GATHERING_DATA, 
+    CRAFTING_DATA 
 };

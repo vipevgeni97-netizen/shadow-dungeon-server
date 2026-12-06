@@ -661,18 +661,16 @@ io.on('connection', (socket) => {
         }
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
-        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА
+        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА (Защита вычитается, минимум 1)
         const p = players[charId]; 
         let atkValue = p ? calcStats(p).atk : 10; 
         let critValue = p ? calcStats(p).crit : 0.05;
 
         let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
-        let finalDmg = Math.max(1, Math.round(baseDmg - (enemy.def * 0.5)));
+        let dmg = Math.max(1, Math.round(baseDmg - enemy.def)); // ⚡ Вычитаем всю защиту моба, но не меньше 1
 
         const isCrit = Math.random() < critValue; 
-        if (isCrit) finalDmg = Math.floor(finalDmg * 1.7);
-        
-        let dmg = finalDmg; 
+        if (isCrit) dmg = Math.floor(dmg * 1.7);
 
         if (attacker.shadowBuff) {
             const shadowSet = getSetBonus(attacker.equip, 'Тёмный');
@@ -754,7 +752,7 @@ io.on('connection', (socket) => {
         if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
         if (!enemy) return;
 
-        let dmg = Math.max(1, Math.round(st.atk * 2.0 - enemy.def * 0.5));
+        let dmg = Math.max(1, Math.round(st.atk * 2.0 - enemy.def)); // ⚡ Скилл тоже вычитает защиту, но не меньше 1
         enemy.hp = Math.max(0, enemy.hp - dmg);
 
         if (enemy.hp === 0 && enemy.count > 1) {
@@ -1130,10 +1128,10 @@ function startEnemyTurnLoop(partyId) {
             if (party.bossTurn % 7 === 0) isMassive = true;
         }
 
-        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА ДЛЯ МОНСТРОВ
+        // ⚡ УРОН МОНСТРА (Защита вычитается, минимум 1)
         const targetStats = calcStats(target);
         let baseDmg = enemy.atk * (0.8 + Math.random() * 0.4);
-        let finalDmg = Math.max(1, Math.round(baseDmg - (targetStats.def * 0.5))); // Вычитаем половину защиты игрока
+        let finalDmg = Math.max(1, Math.round(baseDmg - targetStats.def)); // ⚡ Вычитаем всю защиту игрока, но не меньше 1
         
         if (isMassive) finalDmg = Math.floor(finalDmg * 1.5);
 

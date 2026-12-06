@@ -14,12 +14,13 @@ io.on('connection', (socket) => {
 
     socket.on('set_char_id', (charId) => { 
         socket.data.charId = charId; 
-        console.log(`🆔 Установлен charId: ${charId}`);
+        console.log(`🆔 Установлен charId: ${charId} для сокета ${socket.id}`);
     });
     
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
+        console.log(`🔄 Реконнект игрока: ${data.name} (${data.charId})`);
         for (const partyId in parties) {
             const party = parties[partyId];
             const member = party.members.find(m => m.id === data.charId);
@@ -27,6 +28,7 @@ io.on('connection', (socket) => {
                 member.socketId = socket.id;
                 member.offline = false;
                 broadcastToParty(party, 'party_updated', party);
+                console.log(`✅ Игрок ${data.name} восстановлен в группе ${partyId}`);
                 break;
             }
         }
@@ -56,7 +58,7 @@ io.on('connection', (socket) => {
         };
         socket.join(partyId);
         socket.emit('party_created', parties[partyId]);
-        console.log(`👑 Создана группа ${partyId}`);
+        console.log(`👑 Создана группа ${partyId} лидером ${data.name}`);
     });
 
     socket.on('get_parties', () => {
@@ -81,6 +83,7 @@ io.on('connection', (socket) => {
             socket.join(data.partyId);
             broadcastToParty(party, 'party_updated', party);
             socket.emit('join_success', party);
+            console.log(`🤝 Игрок ${data.name} вступил в группу ${data.partyId}`);
         } else {
             socket.emit('error_msg', 'Группа не найдена или уже началась.');
         }
@@ -112,79 +115,79 @@ io.on('connection', (socket) => {
         });
 
         startEnemyTurnLoop(partyId);
+        console.log(`⚔️ Бой начат в группе ${partyId}`);
     });
 
-  socket.on('player_attack', (data) => {
-    console.log('📥 Получена атака. Отправитель:', socket.data.charId, 'Цель:', data.enemyId);
-    
-    // ⚡ Ищем группу по partyId (строка или число)
-    let party = parties[data.partyId] || parties[String(data.partyId)] || parties[Number(data.partyId)];
-    
-    // Если не нашли, ищем по charId
-    if (!party) {
+    // ⚡ АТАКА (Поиск группы по charId)
+    socket.on('player_attack', (data) => {
+        console.log('📥 Получена атака. Отправитель:', socket.data.charId);
+        
+        let party = null;
         for (const pId in parties) {
             if (parties[pId].members.some(m => m.id === socket.data.charId)) {
                 party = parties[pId];
                 break;
             }
         }
-    }
-    
-    if (!party) { 
-        console.log('❌ Группа не найдена'); 
-        return; 
-    }
-    if (party.status !== 'in_progress') { 
-        console.log('❌ Бой не идет'); 
-        return; 
-    }
+        
+        if (!party) { 
+            console.log('❌ Группа не найдена для', socket.data.charId); 
+            return; 
+        }
+        if (party.status !== 'in_progress') { 
+            console.log('❌ Бой не идет'); 
+            return; 
+        }
 
-    const attacker = party.members.find(m => m.id === socket.data.charId) || party.members[0];
-    if (!attacker || attacker.dead) { 
-        console.log('❌ Атакующий мертв'); 
-        return; 
-    }
+        const attacker = party.members.find(m => m.id === socket.data.charId);
+        if (!attacker || attacker.dead) { 
+            console.log('❌ Атакующий мертв или не найден'); 
+            return; 
+        }
 
-    let enemy = party.enemies.find(e => e.id === data.enemyId && e.hp > 0);
-    if (!enemy) {
-        console.log('⚠️ Указанная цель мертва. Ищем живого...');
-        enemy = party.enemies.find(e => e.hp > 0); 
-    }
-    if (!enemy) { 
-        console.log('❌ Нет живых врагов'); 
-        return; 
-    }
+        let enemy = party.enemies.find(e => e.id === data.enemyId && e.hp > 0);
+        if (!enemy) {
+            console.log('⚠️ Указанная цель мертва. Ищем живого...');
+            enemy = party.enemies.find(e => e.hp > 0); 
+        }
+        if (!enemy) { 
+            console.log('❌ Нет живых врагов'); 
+            return; 
+        }
 
-    let dmg = Math.max(1, Math.round(data.playerAtk * (0.85 + Math.random() * 0.3) - enemy.def * 0.6));
-    const isCrit = Math.random() < (attacker.crit || 0.05);
-    if (isCrit) dmg = Math.floor(dmg * 1.7);
+        let dmg = Math.max(1, Math.round(data.playerAtk * (0.85 + Math.random() * 0.3) - enemy.def * 0.6));
+        const isCrit = Math.random() < (attacker.crit || 0.05);
+        if (isCrit) dmg = Math.floor(dmg * 1.7);
 
-    enemy.hp = Math.max(0, enemy.hp - dmg);
-    if (enemy.hp === 0) enemy.dead = true;
+        enemy.hp = Math.max(0, enemy.hp - dmg);
+        if (enemy.hp === 0) enemy.dead = true;
 
-    console.log(`💥 ${attacker.name} наносит ${dmg} урона ${enemy.name}`);
+        console.log(`💥 ${attacker.name} наносит ${dmg} урона ${enemy.name}. HP: ${enemy.hp}/${enemy.maxHp}`);
 
-    broadcastToParty(party, 'enemy_hit', { 
-        enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, 
-        attackerName: attacker.name, dmg: dmg, isCrit: isCrit 
+        broadcastToParty(party, 'enemy_hit', { 
+            enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, 
+            attackerName: attacker.name, dmg: dmg, isCrit: isCrit 
+        });
     });
-});
 
-    // ⚡ СКИЛЛЫ (Аналогично)
+    // ⚡ СКИЛЛЫ (Поиск группы по charId)
     socket.on('use_skill', (data) => {
-        let party = parties[data.partyId];
-        if (!party) {
-            for (const pId in parties) {
-                if (parties[pId].members.some(m => m.id === socket.data.charId)) {
-                    party = parties[pId];
-                    break;
-                }
+        console.log('📥 Получен скилл:', data.skillId, 'от', socket.data.charId);
+        
+        let party = null;
+        for (const pId in parties) {
+            if (parties[pId].members.some(m => m.id === socket.data.charId)) {
+                party = parties[pId];
+                break;
             }
         }
         
-        if (!party || party.status !== 'in_progress') return;
+        if (!party || party.status !== 'in_progress') { 
+            console.log('❌ Группа не найдена или бой не идет'); 
+            return; 
+        }
 
-        const attacker = party.members.find(m => m.id === socket.data.charId) || party.members[0];
+        const attacker = party.members.find(m => m.id === socket.data.charId);
         if (!attacker || attacker.dead) return;
 
         let enemy = party.enemies.find(e => e.id === data.targetId && e.hp > 0);
@@ -194,6 +197,8 @@ io.on('connection', (socket) => {
         let dmg = Math.max(1, Math.round(data.playerAtk * 2.0 - enemy.def * 0.5));
         enemy.hp = Math.max(0, enemy.hp - dmg);
         if (enemy.hp === 0) enemy.dead = true;
+
+        console.log(`✨ ${data.casterName} использует ${data.skillId}, урон: ${dmg}`);
 
         broadcastToParty(party, 'enemy_hit', { 
             enemyId: enemy.id, newHp: enemy.hp, isDead: enemy.dead, 
@@ -239,7 +244,7 @@ io.on('connection', (socket) => {
 });
 
 // ============================================================================
-// ЛОГИКА ВОЛН И БОЯ (без изменений)
+// ЛОГИКА ВОЛН И БОЯ
 // ============================================================================
 
 function spawnWave(party) {
@@ -263,6 +268,7 @@ function spawnWave(party) {
     }
 
     broadcastToParty(party, 'wave_spawned', { wave: party.wave + 1, enemies: party.enemies, note: waveDef.note });
+    console.log(`🌊 Заспавнена волна ${party.wave + 1} в группе ${party.id}`);
 }
 
 function spawnBoss(party) {
@@ -281,6 +287,7 @@ function spawnBoss(party) {
     party.bossTurn = 0;
 
     broadcastToParty(party, 'boss_spawned', { boss: party.enemies[0] });
+    console.log(`👑 Заспавнен БОСС в группе ${party.id}`);
 }
 
 function startEnemyTurnLoop(partyId) {
@@ -292,6 +299,7 @@ function startEnemyTurnLoop(partyId) {
     party.enemyInterval = setInterval(() => {
         if (party.status !== 'in_progress') { clearInterval(party.enemyInterval); return; }
 
+        // ⚡ 1. ПРИЗЫВ КРЫС (Только для 1-го босса)
         if (party.bossPhase && party.enemies[0] && !party.enemies[0].dead && party.enemies[0].name.includes('Жироклык')) {
             party.bossTurn = (party.bossTurn || 0) + 1;
             if (party.bossTurn % 3 === 0) {
@@ -309,6 +317,7 @@ function startEnemyTurnLoop(partyId) {
         const aliveEnemies = party.enemies.filter(e => e.hp > 0);
         const alivePlayers = party.members.filter(m => !m.dead && m.hp > 0);
 
+        // ⚡ 2. ПРОВЕРКА КОНЦА ВОЛНЫ ИЛИ БОЯ
         if (aliveEnemies.length === 0) {
             if (party.bossPhase) {
                 party.status = 'finished';
@@ -318,6 +327,7 @@ function startEnemyTurnLoop(partyId) {
                 
                 broadcastToParty(party, 'dungeon_finished', { loot: loot, skulls: skulls });
                 clearInterval(party.enemyInterval);
+                console.log(`🏆 Бой в группе ${party.id} завершен победой!`);
             } else {
                 party.wave++;
                 if (party.wave >= (party.dungeonData.waves ? party.dungeonData.waves.length : 0)) {
@@ -331,6 +341,7 @@ function startEnemyTurnLoop(partyId) {
 
         if (alivePlayers.length === 0) return;
 
+        // ⚡ 3. АТАКА ВРАГА
         const enemy = aliveEnemies[Math.floor(Math.random() * aliveEnemies.length)];
         const target = alivePlayers[Math.floor(Math.random() * alivePlayers.length)];
 
@@ -346,6 +357,7 @@ function startEnemyTurnLoop(partyId) {
             party.status = 'finished';
             broadcastToParty(party, 'party_failed');
             clearInterval(party.enemyInterval);
+            console.log(`💀 Бой в группе ${party.id} проигран.`);
         }
     }, 4000);
 }

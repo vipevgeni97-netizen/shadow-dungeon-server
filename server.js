@@ -66,11 +66,11 @@ setInterval(async () => {
 
 // ⚡ СПАВН И ЛОГИКА МИРОВОГО БОССА
 function spawnWorldBoss() {
-    if (worldBoss.active) return; // Уже активен
+    if (worldBoss.active) return; 
 
     worldBoss = {
         active: true,
-        hp: 100000, // Сделал 100к для теста, чтобы быстрее убить
+        hp: 100000, 
         maxHp: 100000,
         endTime: Date.now() + 20 * 60 * 1000,
         damageStats: {},
@@ -83,12 +83,10 @@ function spawnWorldBoss() {
     io.emit('world_boss_spawned', worldBoss);
     console.log('🚨 МИРОВОЙ БОСС ПОЯВИЛСЯ!');
 
-    // Босс атакует игроков каждые 4 секунды
     if (worldBossAttackInterval) clearInterval(worldBossAttackInterval);
     worldBossAttackInterval = setInterval(() => {
         if (!worldBoss.active) { clearInterval(worldBossAttackInterval); return; }
         
-        // Выбираем случайную цель среди тех, кто в бою
         const alivePlayers = worldBoss.playersInFight.filter(id => players[id] && players[id].hp > 0);
         if (alivePlayers.length === 0) return;
 
@@ -102,12 +100,10 @@ function spawnWorldBoss() {
         io.emit('world_boss_player_hit', { targetId, name: target.name, dmg, newHp: target.hp, isDead: target.hp <= 0 });
         
         if (target.hp <= 0) {
-            // Игрок умер, выкидываем его из списка
             worldBoss.playersInFight = worldBoss.playersInFight.filter(id => id !== targetId);
         }
     }, 4000);
 
-    // Таймер окончания боя
     setTimeout(() => {
         if (worldBoss.active) {
             worldBoss.active = false;
@@ -118,7 +114,6 @@ function spawnWorldBoss() {
     }, 20 * 60 * 1000);
 }
 
-// Для теста: запускаем босса через 10 секунд
 setTimeout(spawnWorldBoss, 10000);
 
 
@@ -138,7 +133,6 @@ io.on('connection', (socket) => {
             } else {
                 socket.emit('player_loaded', null); 
             }
-            // ⚡ Отправляем статус босса сразу при входе
             socket.emit('world_boss_status', worldBoss);
         } catch (e) { socket.emit('player_loaded', null); }
     });
@@ -147,6 +141,11 @@ io.on('connection', (socket) => {
         if (!supabase || !playerData || !playerData.charId) return;
         players[playerData.charId] = playerData; 
         try { await supabase.from('players').upsert({ char_id: playerData.charId, data: playerData }); } catch (e) {}
+    });
+
+    // ⚡ ЗАПРОС СТАТУСА БОССА ОТ КЛИЕНТА
+    socket.on('get_world_boss_status', () => {
+        socket.emit('world_boss_status', worldBoss);
     });
 
     // ================= МИРОВОЙ БОСС =================
@@ -164,7 +163,7 @@ io.on('connection', (socket) => {
         if (!worldBoss.playersInFight.includes(charId)) return;
 
         const p = players[charId];
-        if (!p || p.hp <= 0) return; // Мертвые не бьют
+        if (!p || p.hp <= 0) return;
 
         const st = calcStats(p);
         let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - worldBoss.def * 0.5));
@@ -176,14 +175,12 @@ io.on('connection', (socket) => {
         if (!worldBoss.damageStats[charId]) worldBoss.damageStats[charId] = 0;
         worldBoss.damageStats[charId] += dmg;
 
-        // Рассылаем урон ВСЕМ игрокам
         io.emit('world_boss_damage', { charId, name: p.name, dmg, isCrit, newHp: worldBoss.hp });
 
         if (worldBoss.hp === 0) {
             worldBoss.active = false;
             clearInterval(worldBossAttackInterval);
             
-            // Выдаем награды только участникам
             worldBoss.playersInFight.forEach(pid => {
                 if (players[pid]) {
                     const loot = [genItem(3, 'unique'), genItem(3, 'rare')];
@@ -197,7 +194,7 @@ io.on('connection', (socket) => {
                     }
                 }
             });
-            io.emit('world_boss_failed'); // Чтобы закрыть экран у тех, кто не получил награду (наблюдатели)
+            io.emit('world_boss_failed'); 
             console.log('🏆 Мировой Босс убит!');
         }
     });

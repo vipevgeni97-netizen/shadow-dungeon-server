@@ -918,20 +918,29 @@ function spawnWave(party) {
 function checkWaveCleared(party) {
     if (party.status !== 'in_progress') return;
     
-    // ⚡ Проверяем, что ВСЕ враги мертвы
+    // ⚡ Проверяем, что ВСЕ враги мертвы (и босс, и его миньоны)
     const allDead = party.enemies.every(e => e.hp <= 0 || e.dead || e.count <= 0);
     
     if (party.enemies.length > 0 && allDead) {
         const d = party.dungeonData;
         
+        // Если это был бой с боссом
         if (party.bossPhase) {
             party.status = 'finished';
             clearInterval(party.enemyInterval);
             
-            const lootData = generateFinalLoot(party);
+            // ⚡ БЕЗОПАСНАЯ ГЕНЕРАЦИЯ ЛУТА (защита от падения сервера)
+            let lootData = { gold: 100, xp: 50, materials: { skull: 5 }, items: [] };
+            try {
+                lootData = generateFinalLoot(party);
+            } catch (e) {
+                console.log("❌ Ошибка при генерации лута:", e.message);
+            }
+
             party.loot = lootData;
             party.lootParticipants = [];
             
+            // Начисляем базовые награды (деньги и материалы) всем участникам
             party.members.forEach(m => {
                 const p = players[m.id];
                 if (p) {
@@ -948,8 +957,10 @@ function checkWaveCleared(party) {
                 }
             });
 
+            // Отправляем сигнал клиенту на открытие окна лута
             broadcastToParty(party, 'dungeon_finished', { loot: lootData });
             
+            // Запускаем таймер на распределение вещей (30 секунд)
             party.lootTimer = setTimeout(() => {
                 distributeLootServer(party);
             }, 30000);
@@ -957,6 +968,7 @@ function checkWaveCleared(party) {
             return;
         }
 
+        // Если это была обычная волна (не босс) — спавним следующую
         party.wave++;
         if (party.wave >= (d.waves ? d.waves.length : 0)) {
             spawnBoss(party);

@@ -133,11 +133,10 @@ function generateBossLoot(dungeon, diffKey, stage) {
     return loot;
 }
 
-// ⚡ ИСПРАВЛЕННАЯ И ПОЛНАЯ ФУНКЦИЯ ХАРАКТЕРИСТИК
+// ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ РАСЧЕТА СТАТОВ
 function calcStats(p) {
     if (!p) return { atk: 10, def: 5, hpMax: 100, mpMax: 50, crit: 0.05 };
 
-    // 1. Базовые статы (с учетом расы и класса)
     const r = RACES[p.race] || RACES.human;
     const c = CLASSES[p.cls] || CLASSES.warrior;
     const st = p.stats || { hp:0, mp:0, atk:0, def:0, crit:0 };
@@ -148,12 +147,10 @@ function calcStats(p) {
     let def = Math.floor(5 * r.def * c.def + st.def * 1.6 * r.def);
     let crit = Math.min(.6, r.crit + c.crit + st.crit * .01);
 
-    // 2. Добавляем статы от экипировки
     if (p.equip) {
         for (const slot of ['weapon', 'armor', 'amulet']) {
             const item = p.equip[slot];
             if (item) {
-                // Проверка на требуемый уровень
                 if (item.reqLvl && p.lvl < item.reqLvl) continue;
                 atk += item.atk || 0;
                 def += item.def || 0;
@@ -164,7 +161,6 @@ function calcStats(p) {
         }
     }
 
-    // 3. Бафы
     if (p.buffs) {
         const now = Date.now();
         if ((p.buffs.atkTime || 0) > now) atk += (p.buffs.atk || 0);
@@ -175,7 +171,6 @@ function calcStats(p) {
     return { hpMax, mpMax, atk, def, crit: Math.min(1, crit) };
 }
 
-// ⚡ ПОЛНАЯ ЛОГИКА ВСЕХ 6 СЕТОВ
 function getSetBonus(equip, adjName) {
     if (!equip) return { count: 0, bonus: 0, type: '' };
     let count = 0, totalBonus = 0;
@@ -215,7 +210,6 @@ function getSetBonus(equip, adjName) {
     return { count, bonus: count >= 3 ? totalBonus : 0, type: count >= 3 ? adjName : '' };
 }
 
-// === ЭКСПОРТ ===
 module.exports = { 
     RACES,
     CLASSES,

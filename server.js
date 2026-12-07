@@ -33,13 +33,27 @@ let worldBoss = {
 };
 let worldBossAttackInterval = null;
 
-// ================= ⚡ НОВАЯ ФУНКЦИЯ СОХРАНЕНИЯ =================
+// ================= ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ СОХРАНЕНИЯ =================
 async function savePlayer(S) {
     if (!S || !S.charId) return;
+    
+    // Синхронизируем память
     players[S.charId] = S;
+    
+    // Сохраняем в Supabase
     if (supabase) {
-        try { await supabase.from('players').upsert({ char_id: S.charId, data: S }); } catch(e) {}
+        try { 
+            const { error } = await supabase.from('players').upsert({ 
+                char_id: S.charId, 
+                data: S 
+            }); 
+            if (error) console.error('❌ Ошибка БД:', error.message);
+        } catch(e) { 
+            console.error('❌ Критическая ошибка сохранения:', e.message); 
+        }
     }
+    
+    // Отправляем обновленное состояние клиенту
     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === S.charId);
     if (s) s.emit('player_state', publicState(S));
 }
@@ -265,9 +279,9 @@ io.on('connection', (socket) => {
         } catch (e) { socket.emit('player_state', null); }
     });
 
-    // ⚡ СТАРЫЙ save_player ОТКЛЮЧЕН (Сервер сам сохраняет через savePlayer)
     socket.on('save_player', (playerData) => {
-        // Игнорируем клиентские данные
+        // ВРЕМЕННО: Клиент больше не может сохранять данные напрямую.
+        // Сервер делает это сам через savePlayer().
     });
 
     socket.on('get_world_boss_status', () => { socket.emit('world_boss_status', worldBoss); });
@@ -290,7 +304,7 @@ io.on('connection', (socket) => {
         if (stoneIdx !== -1) {
             p.inv.splice(stoneIdx, 1);
             p.hasTpStone = false;
-            socket.emit('save_player', p); // оставляем для совместимости
+            socket.emit('player_state', publicState(p)); 
         }
 
         if (!worldBoss.playersInFight.includes(socket.data.charId)) {

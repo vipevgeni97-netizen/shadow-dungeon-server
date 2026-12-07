@@ -39,7 +39,7 @@ function createNewPlayer({ name, race, cls, charId }) {
 
   // Выдаем стартовый предмет (проверь, что genItem есть в gameData.js)
   if (typeof genItem === 'function') {
-      S.inv.push(genItem(1, 'common', true));
+      S.inv.push(genItem(1, 'common', true, null, null, cls));
   }
 
   const st = calcStats(S);

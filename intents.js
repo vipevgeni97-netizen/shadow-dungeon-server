@@ -56,18 +56,27 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (S.mp > st.mpMax) S.mp = st.mpMax;
 
     await savePlayer(S);
+    
+    // ⚡ ДОБАВЛЕНО: Отправляем обновленное состояние клиенту
+    socket.emit('player_state', publicState(S));
   });
 
   // --- ОТДЫХ В ЛАГЕРЕ ---
-socket.on('intent:camp_rest', async () => {
-  const charId = socket.data.charId;
-  const S = players[charId];
-  if (!S) return;
+  socket.on('intent:camp_rest', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
 
-  const st = calcStats(S);
-  S.hp = st.hpMax;
-  S.mp = st.mpMax;
+    const st = calcStats(S);
+    S.hp = st.hpMax;
+    S.mp = st.mpMax;
 
-  await savePlayer(S); // ⚡ Эта функция сама отправит player_state клиенту
-  socket.emit('toast', '🔥 Здоровье и мана восстановлены!');
-});
+    await savePlayer(S); // Сохраняем в базу
+    
+    // ⚡ ДОБАВЛЕНО: Отправляем обновленное состояние клиенту
+    socket.emit('player_state', publicState(S));
+    
+    socket.emit('toast', '🔥 Здоровье и мана восстановлены!');
+  });
+
+}; // ⚡ ДОБАВЛЕНА ЗАКРЫВАЮЩАЯ СКОБКА ФУНКЦИИ

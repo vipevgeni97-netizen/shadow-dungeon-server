@@ -1,6 +1,43 @@
 // intents.js
 const { createNewPlayer, publicState } = require('./playerState.js');
-const { calcStats, CLASSES } = require('./gameData.js'); // ⚡ ДОБАВЛЕН CLASSES
+const { calcStats, CLASSES, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS } = require('./gameData.js');
+
+// --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ДЛЯ КВЕСТОВ ---
+function genQuest(lvl) {
+    const type = Math.random() < 0.6 ? 'hunt' : 'bounty';
+    let m, need, gold, xp, title;
+    if (type === 'hunt') {
+        m = QUEST_MOBS[Math.floor(Math.random() * QUEST_MOBS.length)];
+        need = Math.floor(Math.random() * 3) + 1 + Math.floor(lvl / 4);
+        gold = Math.floor((50 + lvl * 20) / 10);
+        xp = 30 + lvl * 15;
+        title = `Убить ${need} × ${m.n}`;
+    } else {
+        m = QUEST_BOSSES[Math.floor(Math.random() * QUEST_BOSSES.length)];
+        need = 1;
+        gold = Math.floor((150 + lvl * 40) / 10);
+        xp = 80 + lvl * 30;
+        title = `Убить заказную цель: ${m.n}`;
+    }
+    return { id: Date.now() + Math.random(), type, m, need, progress: 0, gold, xp, title };
+}
+
+function addChainQuest(S, chain, stepIdx) {
+    const tpl = chain.quests[stepIdx];
+    if (!tpl) return;
+    S.quests.push({
+        id: Date.now() + Math.random(),
+        chainId: chain.id,
+        chainStep: stepIdx,
+        type: tpl.type,
+        m: tpl.mob,
+        need: tpl.need,
+        progress: 0,
+        gold: tpl.gold,
+        xp: tpl.xp,
+        title: `📜 [${chain.name}] ${tpl.title}`
+    });
+}
 
 module.exports = function registerIntents(io, socket, ctx) {
   const { players, savePlayer, supabase } = ctx;
@@ -15,6 +52,11 @@ module.exports = function registerIntents(io, socket, ctx) {
       const S = createNewPlayer({
         name: data && data.name, race: data && data.race, cls: data && data.cls, charId: charId
       });
+
+      // Генерируем стартовые квесты
+      while (S.qBoard.length < 4) {
+          S.qBoard.push(genQuest(S.lvl));
+      }
 
       players[charId] = S;
       await savePlayer(S);
@@ -114,7 +156,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.equip[targetSlot] = it;
     S.inv.splice(data.index, 1);
 
-    // ⚡ Сохраняем в базу и ждем ответа
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
         if (error) {
@@ -137,7 +178,6 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     let actualSlot = data.slot;
     
-    // ⚡ Если в указанном слоте пусто, ищем ЛЮБОЙ непустой слот
     if (!S.equip || !S.equip[actualSlot]) {
         for (let slot in (S.equip || {})) {
             if (S.equip[slot]) {
@@ -155,7 +195,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.inv.push(it);
     S.equip[actualSlot] = null;
 
-    // ⚡ Сохраняем в базу и ждем ответа
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
         if (error) {
@@ -276,16 +315,14 @@ module.exports = function registerIntents(io, socket, ctx) {
       return socket.emit('toast', '❌ Максимальный уровень умения!');
     }
 
-    const cost = 150 * currentLv * currentLv; // Формула цены
+    const cost = 150 * currentLv * currentLv;
     if (S.silver < cost) {
       return socket.emit('toast', `❌ Не хватает серебра! Нужно ${cost}⚪`);
     }
 
-    // Списываем серебро и повышаем уровень
     S.silver -= cost;
     S.skillLv[skId] = currentLv + 1;
 
-    // Сохраняем в базу
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
         if (error) {
@@ -299,74 +336,73 @@ module.exports = function registerIntents(io, socket, ctx) {
     
     socket.emit('toast', `✅ Умение ${sk.name} улучшено до ур. ${currentLv + 1}!`);
   });
-// --- КВЕСТЫ ---
-socket.on('intent:take_quest', async (data) => {
-  const charId = socket.data.charId;
-  const S = players[charId];
-  if (!S) return;
 
-  const qi = data.index;
-  const q = S.qBoard[qi];
-  if (!q) return;
+  // --- КВЕСТЫ ---
+  socket.on('intent:take_quest', async (data) => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
 
-  const activeCount = S.quests.filter(x => !x.chainId).length;
-  if (activeCount >= 3) return socket.emit('toast', '❌ Максимум 3 активных заказа!');
+    const qi = data.index;
+    const q = S.qBoard[qi];
+    if (!q) return;
 
-  S.qBoard.splice(qi, 1);
-  S.quests.push(q);
-  
-  // Обновляем доску
-  while (S.qBoard.length < 4) {
-      S.qBoard.push(genQuest(S.lvl));
-  }
+    const activeCount = S.quests.filter(x => !x.chainId).length;
+    if (activeCount >= 3) return socket.emit('toast', '❌ Максимум 3 активных заказа!');
 
-  await savePlayer(S);
-  socket.emit('player_state', publicState(S));
-  socket.emit('toast', '📋 Заказ взят!');
-});
+    S.qBoard.splice(qi, 1);
+    S.quests.push(q);
+    
+    while (S.qBoard.length < 4) {
+        S.qBoard.push(genQuest(S.lvl));
+    }
 
-socket.on('intent:drop_quest', async (data) => {
-  const charId = socket.data.charId;
-  const S = players[charId];
-  if (!S) return;
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S));
+    socket.emit('toast', '📋 Заказ взят!');
+  });
 
-  const qi = data.index;
-  const q = S.quests[qi];
-  if (!q) return;
+  socket.on('intent:drop_quest', async (data) => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
 
-  if (q.chainId) {
-      const ch = S.chains[q.chainId];
-      if (ch) { ch.status = 'available'; ch.step = 0; }
-  }
-  S.quests.splice(qi, 1);
+    const qi = data.index;
+    const q = S.quests[qi];
+    if (!q) return;
 
-  await savePlayer(S);
-  socket.emit('player_state', publicState(S));
-  socket.emit('toast', '🏳️ Вы отказались. Прогресс сброшен.');
-});
+    if (q.chainId) {
+        const ch = S.chains[q.chainId];
+        if (ch) { ch.status = 'available'; ch.step = 0; }
+    }
+    S.quests.splice(qi, 1);
 
-socket.on('intent:start_chain', async (data) => {
-  const charId = socket.data.charId;
-  const S = players[charId];
-  if (!S) return;
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S));
+    socket.emit('toast', '🏳️ Вы отказались. Прогресс сброшен.');
+  });
 
-  const chainId = data.chainId;
-  const chain = QUEST_CHAINS.find(c => c.id === chainId);
-  if (!chain) return;
-  if (S.lvl < chain.reqLvl) return socket.emit('toast', `❌ Нужен ${chain.reqLvl} уровень!`);
+  socket.on('intent:start_chain', async (data) => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
 
-  if (!S.chains) S.chains = {};
-  const ch = S.chains[chainId];
-  if (!ch || ch.status !== 'available') return;
+    const chainId = data.chainId;
+    const chain = QUEST_CHAINS.find(c => c.id === chainId);
+    if (!chain) return;
+    if (S.lvl < chain.reqLvl) return socket.emit('toast', `❌ Нужен ${chain.reqLvl} уровень!`);
 
-  ch.status = 'active';
-  ch.step = 0;
-  
-  // Добавляем первый квест
-  addChainQuest(S, chain, 0);
+    if (!S.chains) S.chains = {};
+    const ch = S.chains[chainId];
+    if (!ch || ch.status !== 'available') return;
 
-  await savePlayer(S);
-  socket.emit('player_state', publicState(S));
-  socket.emit('toast', `📜 Цепочка «${chain.name}» начата!`);
-});
+    ch.status = 'active';
+    ch.step = 0;
+    
+    addChainQuest(S, chain, 0);
+
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S));
+    socket.emit('toast', `📜 Цепочка «${chain.name}» начата!`);
+  });
 };

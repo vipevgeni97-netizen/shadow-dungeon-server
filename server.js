@@ -4,6 +4,11 @@ const { Server } = require('socket.io');
 const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES } = require('./gameData.js');
 const { createClient } = require('@supabase/supabase-js'); 
 
+// ⚡ НОВЫЕ ПОДКЛЮЧЕНИЯ ДЛЯ СЕРВЕРНОЙ АРХИТЕКТУРЫ
+const registerIntents = require('./intents.js');
+const { publicState } = require('./playerState.js');
+const rateLimit = require('./rateLimit.js');
+
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
@@ -27,6 +32,17 @@ let worldBoss = {
     name: "Древний Ужас", icon: "👁️", atk: 500, def: 20
 };
 let worldBossAttackInterval = null;
+
+// ================= ⚡ НОВАЯ ФУНКЦИЯ СОХРАНЕНИЯ =================
+async function savePlayer(S) {
+    if (!S || !S.charId) return;
+    players[S.charId] = S;
+    if (supabase) {
+        try { await supabase.from('players').upsert({ char_id: S.charId, data: S }); } catch(e) {}
+    }
+    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === S.charId);
+    if (s) s.emit('player_state', publicState(S));
+}
 
 // ================= ЗАГРУЗКА ДАННЫХ =================
 async function loadAllDataFromDB() {
@@ -218,6 +234,23 @@ function distributeLootServer(party) {
 
 // ================= СОКЕТЫ =================
 io.on('connection', (socket) => {
+    
+    // ⚡ RATE LIMIT (Защита от спама)
+    socket.use((packet, next) => {
+        const name = packet[0];
+        if (name === 'set_char_id' || name === 'load_player') return next();
+        const charId = socket.data.charId;
+        if (charId && !rateLimit.allow(charId)) {
+            return socket.emit('error_msg', 'rate_limited');
+        }
+        next();
+    });
+
+    // ⚡ РЕГИСТРАЦИЯ НОВЫХ ИНТЕНТОВ (Создание персонажа и т.д.)
+    registerIntents(io, socket, {
+        players, savePlayer, supabase, parties, auctionLots, worldBoss, activeCrafts, activeWorkshop
+    });
+
     socket.on('set_char_id', (charId) => { socket.data.charId = charId; });
 
     socket.on('load_player', async (charId) => {
@@ -226,16 +259,15 @@ io.on('connection', (socket) => {
             const { data } = await supabase.from('players').select('*').eq('char_id', charId).single();
             if (data && data.data) {
                 players[charId] = data.data; 
-                socket.emit('player_loaded', data.data);
-            } else { socket.emit('player_loaded', null); }
+                socket.emit('player_state', publicState(data.data));
+            } else { socket.emit('player_state', null); }
             socket.emit('world_boss_status', worldBoss);
-        } catch (e) { socket.emit('player_loaded', null); }
+        } catch (e) { socket.emit('player_state', null); }
     });
 
-    socket.on('save_player', async (playerData) => {
-        if (!supabase || !playerData || !playerData.charId) return;
-        players[playerData.charId] = playerData; 
-        try { await supabase.from('players').upsert({ char_id: playerData.charId, data: playerData }); } catch (e) {}
+    // ⚡ СТАРЫЙ save_player ОТКЛЮЧЕН (Сервер сам сохраняет через savePlayer)
+    socket.on('save_player', (playerData) => {
+        // Игнорируем клиентские данные
     });
 
     socket.on('get_world_boss_status', () => { socket.emit('world_boss_status', worldBoss); });
@@ -258,7 +290,7 @@ io.on('connection', (socket) => {
         if (stoneIdx !== -1) {
             p.inv.splice(stoneIdx, 1);
             p.hasTpStone = false;
-            socket.emit('save_player', p);
+            socket.emit('save_player', p); // оставляем для совместимости
         }
 
         if (!worldBoss.playersInFight.includes(socket.data.charId)) {
@@ -306,7 +338,7 @@ io.on('connection', (socket) => {
                     if (!players[pid].inv) players[pid].inv = [];
                     loot.forEach(it => players[pid].inv.push(it));
                     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === pid);
-                    if (s) { s.emit('world_boss_defeated', { loot }); s.emit('save_player', players[pid]); }
+                    if (s) { s.emit('world_boss_defeated', { loot }); s.emit('player_state', publicState(players[pid])); }
                 }
             });
             io.emit('world_boss_failed'); 
@@ -348,7 +380,7 @@ io.on('connection', (socket) => {
         const CRAFT_TIME = 3600000; 
         activeCrafts[charId] = { prefix, type, name, endTime: Date.now() + CRAFT_TIME };
 
-        socket.emit('save_player', p); 
+        socket.emit('player_state', publicState(p)); 
         socket.emit('craft_started', { key: prefix + '_' + type, endTime: activeCrafts[charId].endTime });
         
         setTimeout(() => {
@@ -367,7 +399,7 @@ io.on('connection', (socket) => {
                 if (!players[charId].inv) players[charId].inv = [];
                 players[charId].inv.push(it);
                 socket.emit('craft_finished', { item: it, key: craft.prefix + '_' + craft.type });
-                socket.emit('save_player', players[charId]);
+                socket.emit('player_state', publicState(players[charId]));
             }
             delete activeCrafts[charId];
         }, CRAFT_TIME);
@@ -419,7 +451,7 @@ io.on('connection', (socket) => {
         }
 
         activeWorkshop[charId] = { prof, itemId, queueCount, endTime: Date.now() + (item.timeSec * 1000), isGathering };
-        socket.emit('save_player', p);
+        socket.emit('player_state', publicState(p));
         socket.emit('workshop_started', { prof, itemId, endTime: activeWorkshop[charId].endTime, queueCount });
 
         setTimeout(() => {
@@ -436,7 +468,7 @@ io.on('connection', (socket) => {
             }
 
             socket.emit('workshop_finished', { prof, itemId });
-            socket.emit('save_player', players[charId]);
+            socket.emit('player_state', publicState(players[charId]));
             
             if (act.queueCount > 1) {
                 act.queueCount--;
@@ -482,7 +514,7 @@ io.on('connection', (socket) => {
         if (supabase) supabase.from('auction_lots').delete().eq('id', lotId).then();
 
         socket.emit('lot_bought', { lotId, item: lot.item, matKey: lot.matKey, qty: lot.qty, price: lot.price });
-        socket.emit('save_player', p);
+        socket.emit('player_state', publicState(p));
     });
 
     socket.on('create_lot', (data) => {
@@ -508,7 +540,7 @@ io.on('connection', (socket) => {
 
         auctionLots[lotId] = lot;
         socket.emit('lot_created', lot);
-        socket.emit('save_player', p);
+        socket.emit('player_state', publicState(p));
     });
 
     // ================= ГРУППЫ И БОЙ =================

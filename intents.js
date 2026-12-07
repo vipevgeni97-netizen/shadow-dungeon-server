@@ -433,32 +433,36 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     const potType = data.type; // 'hp' или 'mp'
     const now = Date.now();
-    const POT_CD_MS = 5000; 
+    const POT_CD_MS = 5000; // 5 секунд кулдаун
 
+    // Серверная проверка кулдауна
     if (now - (S.lastPot || 0) < POT_CD_MS) {
-        return socket.emit('toast', '⏳ Зелье ещё перезаряжается!');
+        const left = Math.ceil((POT_CD_MS - (now - S.lastPot)) / 1000);
+        return socket.emit('toast', `⏳ Перезарядка зелья: ${left}с`);
     }
 
+    // Проверка наличия
     if (potType === 'hp') {
-        if (S.pot.hp <= 0) return socket.emit('toast', 'Нет зелий HP!');
+        if (!S.pot || S.pot.hp <= 0) return socket.emit('toast', '❌ Нет зелий HP!');
         S.pot.hp--;
     } else if (potType === 'mp') {
-        if (S.pot.mp <= 0) return socket.emit('toast', 'Нет зелий MP!');
+        if (!S.pot || S.pot.mp <= 0) return socket.emit('toast', '❌ Нет зелий MP!');
         S.pot.mp--;
     } else {
         return;
     }
 
+    // Восстановление (30% от максимума)
     const st = calcStats(S);
     if (potType === 'hp') {
-        const heal = Math.floor(st.hpMax * 0.3); // Лечит 30%
+        const heal = Math.floor(st.hpMax * 0.3); 
         S.hp = Math.min(st.hpMax, S.hp + heal);
     } else {
         const heal = Math.floor(st.mpMax * 0.3);
         S.mp = Math.min(st.mpMax, S.mp + heal);
     }
 
-    S.lastPot = now;
+    S.lastPot = now; // Записываем время использования
 
     // Проверка обучения (Шаг с зельями)
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
@@ -469,7 +473,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
 
     await savePlayer(S);
-    socket.emit('player_state', publicState(S)); 
+    socket.emit('player_state', publicState(S)); // Обновляем клиент
     socket.emit('toast', potType === 'hp' ? '🧪 Здоровье восстановлено!' : '🔷 Мана восстановлена!');
   });
 

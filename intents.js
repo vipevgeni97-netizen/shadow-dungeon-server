@@ -108,8 +108,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('player_state', publicState(S));
     socket.emit('toast', '✅ Предмет надет!');
   });
-
-  socket.on('intent:unequip_item', async (data) => {
+socket.on('intent:unequip_item', async (data) => {
   const charId = socket.data.charId;
   const S = players[charId];
   if (!S) return;
@@ -143,6 +142,7 @@ module.exports = function registerIntents(io, socket, ctx) {
   socket.emit('player_state', publicState(S));
   socket.emit('toast', 'Предмет снят.');
 });
+  
   // --- ПРОДАЖА И РАЗБОР ---
   socket.on('intent:sell_item', async (data) => {
     const charId = socket.data.charId;

@@ -82,6 +82,66 @@ const WEAPON_BASE = { common:{atk:10,def:4,hp:10,luck:0}, improved:{atk:15,def:1
 const SHIELD_BASE = { common:{atk:3,def:10,hp:25,luck:0}, improved:{atk:4,def:14,hp:34,luck:0}, rare:{atk:5,def:18,hp:43,luck:0}, unique:{atk:6,def:22,hp:52,luck:0} };
 const AMULET_BASE = { common:{atk:7,def:5,hp:5,luck:5}, improved:{atk:9,def:7,hp:7,luck:7}, rare:{atk:12,def:9,hp:9,luck:9}, unique:{atk:16,def:12,hp:12,luck:12} };
 
+// ⚡ ДОБАВЛЯЕМ КВЕСТОВЫЕ ДАННЫЕ
+const QUEST_MOBS = [
+    {n:'Дикий волк',i:'🐺'}, {n:'Лесной гоблин',i:'👺'}, {n:'Огромный медведь',i:'🐻'},
+    {n:'Горный тролль',i:'🧌'}, {n:'Ядовитая змея',i:'🐍'}
+];
+
+const QUEST_BOSSES = [
+    {n:'Кровожадный оборотень',i:'🐺'}, {n:'Древний мимик',i:'📦'}, {n:'Бешеный минотавр',i:'🐂'},
+    {n:'Король-скелет',i:'☠️'}, {n:'Ледяной великан',i:'🧊'}
+];
+
+const QUEST_CHAINS = [
+ { id:'wolf_trail', reqLvl:4, name:'Волчья тропа', icon:'🐺', desc:'Следы ведут в глубину леса.',
+   reward:{silver:170, xp:200},
+   quests:[
+     { type:'hunt',  mob:{n:'Дикий волк',i:'🐺'},   need:2, gold:20, xp:70, title:'Убить 2 × Дикий волк' },
+     { type:'hunt',  mob:{n:'Лесной гоблин',i:'👺'}, need:2, gold:50, xp:90, title:'Убить 2 × Лесной гоблин' },
+     { type:'bounty',mob:{n:'Вожак стаи',i:'🐺'},    need:1, gold:100, xp:200, title:'Убить вожака стаи' }
+   ]},
+ { id:'lost_miner', reqLvl:7, name:'Пропавший шахтёр', icon:'⛏️', desc:'Шахтёр не вернулся.',
+   reward:{silver:180, xp:400, skull:5},
+   quests:[
+     { type:'hunt',  mob:{n:'Горный тролль',i:'🧌'}, need:3, gold:30, xp:140, title:'Убить 3 × Горный тролль' },
+     { type:'hunt',  mob:{n:'Ядовитая змея',i:'🐍'}, need:2, gold:40, xp:160, title:'Убить 2 × Ядовитая змея' },
+     { type:'bounty',mob:{n:'Минотавр-надзиратель',i:'🐂'}, need:1, gold:110, xp:300, title:'Убить Минотавра' }
+   ]},
+ { id:'undead_rise', reqLvl:10, name:'Восстание мёртвых', icon:'💀', desc:'Некромант собирает армию.',
+   reward:{silver:200, xp:800, skull:15},
+   quests:[
+     { type:'hunt',  mob:{n:'Огромный медведь',i:'🐻'}, need:3, gold:50, xp:220, title:'Убить 3 × Медведь' },
+     { type:'hunt',  mob:{n:'Лесной гоблин',i:'👺'},    need:3, gold:500, xp:240, title:'Убить 3 × Гоблин' },
+     { type:'bounty',mob:{n:'Король-скелет',i:'☠️'},    need:1, gold:100, xp:500, title:'Убить Короля-скелета' }
+   ]},
+ { id:'winter_breath', reqLvl:12, name:'Дыхание зимы', icon:'❄️', desc:'Великаны идут на юг.',
+   reward:{silver:200, xp:1200, skull:25},
+   quests:[
+     { type:'hunt',  mob:{n:'Горный тролль',i:'🧌'},    need:3, gold:45, xp:280, title:'Убить 3 × Тролль' },
+     { type:'hunt',  mob:{n:'Дикий волк',i:'🐺'},       need:3, gold:43, xp:300, title:'Убить 3 × Волк' },
+     { type:'hunt',  mob:{n:'Огромный медведь',i:'🐻'}, need:2, gold:46, xp:320, title:'Убить 2 × Медведь' },
+     { type:'bounty',mob:{n:'Ледяной великан',i:'🧊'},  need:1, gold:60,xp:700, title:'Убить Ледяного великана' }
+   ]},
+ { id:'demon_gate', reqLvl:14, name:'Врата Бездны', icon:'🔥', desc:'Демоны прорываются наружу.',
+   reward:{silver:215, xp:2000, skull:40},
+   quests:[
+     { type:'hunt',  mob:{n:'Ядовитая змея',i:'🐍'},    need:4, gold:40, xp:320, title:'Убить 4 × Змея' },
+     { type:'hunt',  mob:{n:'Горный тролль',i:'🧌'},    need:4, gold:55, xp:350, title:'Убить 4 × Тролль' },
+     { type:'hunt',  mob:{n:'Огромный медведь',i:'🐻'}, need:3, gold:70, xp:380, title:'Убить 3 × Медведь' },
+     { type:'bounty',mob:{n:'Владыка демонов',i:'😈'},  need:1, gold:50,xp:900, title:'Убить Владыку демонов' }
+   ]},
+ { id:'shadow_lord', reqLvl:16, name:'Тень над миром', icon:'🌑', desc:'Финальная битва.',
+   reward:{silver:320, xp:3500, skull:60},
+   quests:[
+     { type:'hunt',  mob:{n:'Лесной гоблин',i:'👺'},    need:5, gold:35, xp:420, title:'Убить 5 × Гоблин' },
+     { type:'hunt',  mob:{n:'Дикий волк',i:'🐺'},       need:5, gold:75, xp:450, title:'Убить 5 × Волк' },
+     { type:'hunt',  mob:{n:'Ядовитая змея',i:'🐍'},    need:5, gold:80, xp:480, title:'Убить 5 × Змея' },
+     { type:'hunt',  mob:{n:'Горный тролль',i:'🧌'},    need:5, gold:85, xp:520, title:'Убить 5 × Тролль' },
+     { type:'bounty',mob:{n:'Аватар Тьмы',i:'👁️'},     need:1, gold:55,xp:1400, title:'Убить Аватара Тьмы' }
+   ]}
+];
+
 function ceil(n){ return Math.ceil(n - 1e-9); }
 function tierMult(tier){ return 1 + tier * 0.10; }
 
@@ -188,6 +248,9 @@ module.exports = {
     DUNGEONS, 
     genItem,
     calcStats, 
+    QUEST_MOBS,
+    QUEST_BOSSES,
+    QUEST_CHAINS,
     GATHERING_DATA: {
         mining: [{ id: 'copper', name: 'Медь', timeSec: 10, min: 1, max: 3 }, { id: 'iron', name: 'Железо', timeSec: 20, min: 1, max: 2 }],
         herbalism: [{ id: 'herb', name: 'Трава', timeSec: 10, min: 1, max: 3 }]

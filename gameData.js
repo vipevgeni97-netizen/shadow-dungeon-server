@@ -82,7 +82,47 @@ const WEAPON_BASE = { common:{atk:10,def:4,hp:10,luck:0}, improved:{atk:15,def:1
 const SHIELD_BASE = { common:{atk:3,def:10,hp:25,luck:0}, improved:{atk:4,def:14,hp:34,luck:0}, rare:{atk:5,def:18,hp:43,luck:0}, unique:{atk:6,def:22,hp:52,luck:0} };
 const AMULET_BASE = { common:{atk:7,def:5,hp:5,luck:5}, improved:{atk:9,def:7,hp:7,luck:7}, rare:{atk:12,def:9,hp:9,luck:9}, unique:{atk:16,def:12,hp:12,luck:12} };
 
-// ⚡ ДОБАВЛЯЕМ КВЕСТОВЫЕ ДАННЫЕ
+const TUTORIAL_STEPS = [
+ { id:'stats', title:'Распределите очки характеристик', desc:'Персонаж → потратьте 1 очко.', reward:{silver:200},
+   isDone:()=>((S.stats.atk||0)+(S.stats.def||0)+(S.stats.hp||0)+(S.stats.mp||0)+(S.stats.crit||0))>0 },
+
+ { id:'inventory', title:'Загляните в инвентарь', desc:'Главная → Инвентарь → откройте предмет.', reward:{silver:100, potion_hp:1},
+   isDone:()=>!!(S.flags && S.flags.openedInventory) },
+
+ { id:'equip', title:'Экипируйте оружие', desc:'Инвентарь → предмет → «Надеть».', reward:{silver:150},
+   isDone:()=>!!(S.equip.weapon || S.equip.armor || S.equip.amulet) },
+
+ { id:'skill', title:'Прокачайте умение', desc:'Персонаж → улучшите умение.', reward:{silver:200, skull:10},
+   isDone:()=>Object.entries(S.skillLv||{}).some(([id,lv])=>{const sk=CLASSES[S.cls].skills.find(s=>s.id===id);return sk&&lv>(sk.reqLvl<=1?1:0)}) },
+
+ { id:'rift', title:'Убейте монстра в разломе', desc:'Главная → Разлом → победите врага.', reward:{silver:150, xp:50},
+   isDone:()=>(S.riftTotalKills||0)>0 },
+
+ { id:'potions', title:'Используйте зелье в бою', desc:'В бою нажмите 🧪 HP или 🔷 MP.', reward:{silver:100, potion_hp:2},
+   isDone:()=>!!(S.flags && S.flags.usedPotionInCombat) },
+
+ { id:'tavern', title:'Возьмите заказ', desc:'Таверна → «Взять».', reward:{silver:150, xp:50},
+   isDone:()=>(S.quests||[]).length>0 },
+
+ { id:'bounty', title:'Выполните заказ', desc:'Таверна → активный заказ → «В бой» → победите.', reward:{silver:200, xp:100},
+   isDone:()=>(S.flags && S.flags.bountyCompleted) },
+
+ { id:'shop', title:'Загляните в лавку', desc:'Главная → Лавка.', reward:{silver:100},
+   isDone:()=>!!(S.flags && S.flags.visitedShop) },
+
+ { id:'dungeon', title:'Пройдите подземелье', desc:'Подземелья → победите босса.', reward:{silver:500, skull:20, xp:150},
+   isDone:()=>Object.keys(S.done||{}).length>0 },
+
+ { id:'forge', title:'Поднимите тир вещи', desc:'Кузница → улучшите предмет (бесплатно в обучении).', reward:{silver:150, skull:5},
+   isDone:()=>{const chk=it=>it&&it.tier>1;return chk(S.equip.weapon)||chk(S.equip.armor)||chk(S.equip.amulet)||(S.inv||[]).some(chk)} },
+
+ { id:'party', title:'Создайте группу', desc:'Главная → Группа → выберите подземелье → «Создать группу».', reward:{silver:300, xp:200},
+   isDone:()=>!!(S.party && S.party.id) },
+
+ { id:'professions', title:'Начните добычу в Мастерской', desc:'Мастерская → Горное дело → «Начать добычу».', reward:{silver:200, xp:100},
+   isDone:()=>{const prof=S.professions&&S.professions.mining;return !!(prof&&prof.activeAction)} }
+];
+
 const QUEST_MOBS = [
     {n:'Дикий волк',i:'🐺'}, {n:'Лесной гоблин',i:'👺'}, {n:'Огромный медведь',i:'🐻'},
     {n:'Горный тролль',i:'🧌'}, {n:'Ядовитая змея',i:'🐍'}
@@ -248,6 +288,7 @@ module.exports = {
     DUNGEONS, 
     genItem,
     calcStats, 
+    TUTORIAL_STEPS,
     QUEST_MOBS,
     QUEST_BOSSES,
     QUEST_CHAINS,

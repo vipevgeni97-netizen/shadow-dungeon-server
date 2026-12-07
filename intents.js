@@ -521,4 +521,177 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('player_state', publicState(S));
     socket.emit('toast', '🎁 Награда получена!');
   });
+// intents.js (Добавь в конец, перед закрывающей скобкой module.exports = function...)
+  // ================= РАЗЛОМ (СЕРВЕРНАЯ ЛОГИКА) =================
+  const activeRifts = {}; // { charId: { timer, spawnTimer, mob, killed, num } }
+
+  function genRiftMob(n) {
+      const steps = Math.floor((n - 1) / 3);
+      const power = 1 + steps * 0.02; // RIFT_STRENGTH_STEP
+      const base = 1 + (n - 1) * 0.12;
+      const hpMax = Math.floor(40 * base * power * 5);
+      const atk = Math.floor(8 * base * power * 2);
+      const def = Math.floor(3 * base * power);
+      const xp = Math.floor(20 * base * power);
+      
+      const mobs = [
+          { n: 'Искажённый ужас', i: '👁️' }, { n: 'Пустотный ползун', i: '🕷️' },
+          { n: 'Эхо бездны', i: '🌀' }, { n: 'Теневой осколок', i: '🔮' },
+          { n: 'Пожиратель грани', i: '👄' }, { n: 'Странник разлома', i: '🚪' }, { n: 'Кривой двойник', i: '👤' }
+      ];
+      const m = mobs[Math.floor(Math.random() * mobs.length)];
+      
+      return {
+          id: 'rift_' + Date.now(),
+          name: `${m.n} #${n}`, icon: m.i, dead: false,
+          hp: hpMax, hpMax: hpMax, atk, def, xp,
+          rift: true, riftNum: n, power: Math.round(power * 100)
+      };
+  }
+
+  socket.on('intent:start_rift', async () => {
+      const charId = socket.data.charId;
+      const S = players[charId];
+      if (!S) return;
+      if (activeRifts[charId]) return socket.emit('toast', 'Вы уже в разломе!');
+
+      const st = calcStats(S);
+      S.hp = st.hpMax; S.mp = st.mpMax; // Полное восстановление перед входом
+      
+      const state = {
+          killed: 0, num: 1, mob: genRiftMob(1), 
+          nextAttack: Date.now() + 3000 + Math.random() * 4000,
+          nextSpawn: Date.now() + 20000
+      };
+      
+      activeRifts[charId] = state;
+
+      const sendState = () => {
+          socket.emit('rift_state', {
+              mob: state.mob, killed: state.killed, num: state.num,
+              nextAttack: state.nextAttack, nextSpawn: state.nextSpawn,
+              playerHp: S.hp, playerMp: S.mp
+          });
+      };
+
+      sendState();
+      socket.emit('toast', '🌌 Вы вошли в разлом!');
+
+      // ⚡ ЦИКЛ АТАКИ МОБА (каждые 3-7 секунд)
+      state.timer = setInterval(() => {
+          const s = players[charId];
+          if (!s || !activeRifts[charId] || s.hp <= 0) {
+              clearInterval(activeRifts[charId]?.timer);
+              clearInterval(activeRifts[charId]?.spawnTimer);
+              delete activeRifts[charId];
+              return;
+          }
+
+          const mob = activeRifts[charId].mob;
+          if (!mob.dead) {
+              const st = calcStats(s);
+              const dmg = Math.max(1, Math.round(mob.atk * (0.85 + Math.random() * 0.3) - st.def * 0.55));
+              s.hp = Math.max(0, s.hp - dmg);
+              
+              socket.emit('rift_monster_hit', { dmg, mobName: mob.name, playerHp: s.hp });
+              
+              if (s.hp <= 0) {
+                  // Игрок умер
+                  clearInterval(activeRifts[charId].timer);
+                  clearInterval(activeRifts[charId].spawnTimer);
+                  s.silver = Math.max(0, s.silver - Math.floor(s.silver * 0.05));
+                  s.riftBest = Math.max(s.riftBest || 0, activeRifts[charId].killed);
+                  delete activeRifts[charId];
+                  socket.emit('rift_end', { success: false, killed: s.riftBest, msg: '💀 Вы погибли в разломе.' });
+                  await savePlayer(s);
+              } else {
+                  activeRifts[charId].nextAttack = Date.now() + 3000 + Math.random() * 4000;
+                  sendState();
+                  await savePlayer(s);
+              }
+          }
+      }, 5000); // Проверка каждые 5 сек, но реальная атака по nextAttack
+
+      // ⚡ ЦИКЛ СПАВНА (каждые 20 секунд)
+      state.spawnTimer = setInterval(() => {
+          if (!activeRifts[charId]) return;
+          activeRifts[charId].num++;
+          activeRifts[charId].mob = genRiftMob(activeRifts[charId].num);
+          activeRifts[charId].nextSpawn = Date.now() + 20000;
+          sendState();
+          socket.emit('toast', `🌀 Появился ${activeRifts[charId].mob.name}!`);
+      }, 20000);
+  });
+
+  socket.on('intent:rift_attack', async () => {
+      const charId = socket.data.charId;
+      const S = players[charId];
+      const rift = activeRifts[charId];
+      if (!S || !rift || rift.mob.dead) return;
+
+      const st = calcStats(S);
+      const mob = rift.mob;
+      let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - mob.def * 0.6));
+      const isCrit = Math.random() < st.crit;
+      if (isCrit) dmg = Math.round(dmg * 1.7);
+
+      mob.hp = Math.max(0, mob.hp - dmg);
+
+      socket.emit('rift_monster_hit', { 
+          dmg, isCrit, mobName: mob.name, 
+          mobHp: mob.hp, attacker: S.name 
+      });
+
+      if (mob.hp <= 0) {
+          mob.dead = true;
+          rift.killed++;
+          S.riftTotalKills = (S.riftTotalKills || 0) + 1;
+          S.riftBest = Math.max(S.riftBest || 0, rift.killed);
+          
+          // Награды
+          const xp = mob.xp;
+          S.silver += Math.floor(xp / 2); // Немного серебра
+          S.totalGold = (S.totalGold || 0) + Math.floor(xp / 2);
+          
+          // Выпадение предмета (шанс 10%)
+          let dropMsg = '';
+          if (Math.random() < 0.10) {
+              // Простая генерация предмета
+              S.inv.push({ id: Date.now(), name: 'Осколок разлома', icon: '🔮', rar: 'rare', slot: 'misc', price: 50 });
+              dropMsg = ' 🎁 Выпал предмет!';
+          }
+
+          socket.emit('rift_mob_dead', { 
+              xp, dropMsg, mobName: mob.name, 
+              killed: rift.killed, silver: Math.floor(xp/2) 
+          });
+          
+          // Спавн следующего
+          rift.num++;
+          rift.mob = genRiftMob(rift.num);
+          rift.nextSpawn = Date.now() + 20000;
+          
+          socket.emit('rift_state', {
+              mob: rift.mob, killed: rift.killed, num: rift.num,
+              nextAttack: rift.nextAttack, nextSpawn: rift.nextSpawn,
+              playerHp: S.hp, playerMp: S.mp
+          });
+
+          await savePlayer(S);
+      }
+  });
+
+  socket.on('intent:leave_rift', async () => {
+      const charId = socket.data.charId;
+      const S = players[charId];
+      if (activeRifts[charId]) {
+          clearInterval(activeRifts[charId].timer);
+          clearInterval(activeRifts[charId].spawnTimer);
+          const killed = activeRifts[charId].killed;
+          S.riftBest = Math.max(S.riftBest || 0, killed);
+          delete activeRifts[charId];
+          await savePlayer(S);
+          socket.emit('rift_end', { success: true, killed, msg: `🌌 Вы покинули разлом. Убито: ${killed}.` });
+      }
+  });
 };

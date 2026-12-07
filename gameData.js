@@ -133,27 +133,46 @@ function generateBossLoot(dungeon, diffKey, stage) {
     return loot;
 }
 
-function calcStats(player) {
-    if (!player) return { atk: 10, def: 5, hpMax: 100, mpMax: 50, crit: 0.05 };
-    let baseAtk = 10 + (player.lvl || 1) * 2;
-    let baseDef = 5 + (player.lvl || 1) * 1.5;
-    let baseHp = 100 + (player.lvl || 1) * 20;
-    let baseMp = 50 + (player.lvl || 1) * 10;
-    let crit = 0.05;
+// ⚡ ИСПРАВЛЕННАЯ И ПОЛНАЯ ФУНКЦИЯ ХАРАКТЕРИСТИК
+function calcStats(p) {
+    if (!p) return { atk: 10, def: 5, hpMax: 100, mpMax: 50, crit: 0.05 };
 
-    if (player.equip) {
-        for (const slot in player.equip) {
-            const item = player.equip[slot];
+    // 1. Базовые статы (с учетом расы и класса)
+    const r = RACES[p.race] || RACES.human;
+    const c = CLASSES[p.cls] || CLASSES.warrior;
+    const st = p.stats || { hp:0, mp:0, atk:0, def:0, crit:0 };
+    
+    let hpMax = Math.floor((60 * r.hp * c.hp + st.hp * 18 * r.hp) * 10);
+    let mpMax = Math.floor(30 * r.mp * c.mp + st.mp * 9 * r.mp);
+    let atk = Math.floor(12 * r.atk * c.atk + st.atk * 3 * r.atk);
+    let def = Math.floor(5 * r.def * c.def + st.def * 1.6 * r.def);
+    let crit = Math.min(.6, r.crit + c.crit + st.crit * .01);
+
+    // 2. Добавляем статы от экипировки
+    if (p.equip) {
+        for (const slot of ['weapon', 'armor', 'amulet']) {
+            const item = p.equip[slot];
             if (item) {
-                baseAtk += item.atk || 0;
-                baseDef += item.def || 0;
-                baseHp += item.hp || 0;
-                crit += (item.luck || 0) * 0.01;
+                // Проверка на требуемый уровень
+                if (item.reqLvl && p.lvl < item.reqLvl) continue;
+                atk += item.atk || 0;
+                def += item.def || 0;
+                hpMax += item.hp || 0;
+                mpMax += item.mp || 0;
+                crit += (item.luck ? item.luck / 100 : (item.crit || 0));
             }
         }
     }
 
-    return { atk: baseAtk, def: baseDef, hpMax: baseHp, mpMax: baseMp, crit: crit };
+    // 3. Бафы
+    if (p.buffs) {
+        const now = Date.now();
+        if ((p.buffs.atkTime || 0) > now) atk += (p.buffs.atk || 0);
+        if ((p.buffs.defTime || 0) > now) def += (p.buffs.def || 0);
+        if ((p.buffs.hpTime || 0) > now) hpMax += (p.buffs.hp || 0);
+    }
+
+    return { hpMax, mpMax, atk, def, crit: Math.min(1, crit) };
 }
 
 // ⚡ ПОЛНАЯ ЛОГИКА ВСЕХ 6 СЕТОВ

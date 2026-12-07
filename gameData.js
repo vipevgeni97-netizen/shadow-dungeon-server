@@ -64,10 +64,14 @@ const ADJ_DATA = [
     { n: 'Грозовой', bonus: 8 }
 ];
 
+// ⚡ ДОБАВИЛИ ВСЕ ТИПЫ ОРУЖИЯ И ИСПРАВИЛИ СЛОТ ЩИТА НА ARMOR
 const ITEM_TYPES = [
-    { n: 'Меч', icon: '⚔️', base: 'weapon' },
-    { n: 'Щит', icon: '🛡️', base: 'shield' },
-    { n: 'Амулет', icon: '📿', base: 'amulet' }
+    { n: 'Кинжал', icon: '🗡️', base: 'weapon', en: 'dagger' },
+    { n: 'Лук', icon: '🏹', base: 'weapon', en: 'bow' },
+    { n: 'Посох', icon: '🪄', base: 'weapon', en: 'staff' },
+    { n: 'Булава', icon: '🔨', base: 'weapon', en: 'mace' },
+    { n: 'Щит', icon: '🛡️', base: 'armor', en: 'shield' }, // ⚡ ТЕПЕРЬ БРОНЯ
+    { n: 'Амулет', icon: '📿', base: 'amulet', en: 'amulet' }
 ];
 
 const WEAPON_BASE = { common:{atk:5,def:0,hp:0,luck:0}, improved:{atk:10,def:0,hp:0,luck:0}, rare:{atk:20,def:0,hp:0,luck:1}, unique:{atk:40,def:0,hp:0,luck:2} };
@@ -97,7 +101,7 @@ const CRAFTING_DATA = {
 // --- ФУНКЦИИ ---
 function genItem(tier, rarity, isBoss, adjName, typeName) {
     const type = typeName ? ITEM_TYPES.find(t => t.n === typeName) : ITEM_TYPES[Math.floor(Math.random() * ITEM_TYPES.length)];
-    const baseSet = type.base === 'weapon' ? WEAPON_BASE : (type.base === 'shield' ? SHIELD_BASE : AMULET_BASE);
+    const baseSet = type.base === 'weapon' ? WEAPON_BASE : (type.base === 'armor' ? SHIELD_BASE : AMULET_BASE); // ⚡ SHIELD -> ARMOR
     const rarData = RARITY.find(r => r.k === rarity) || RARITY[0];
     const b = baseSet[rarity] || baseSet.common;
     const adj = ADJ_DATA.find(a => a.n === adjName) || ADJ_DATA[0];
@@ -109,7 +113,6 @@ function genItem(tier, rarity, isBoss, adjName, typeName) {
     const hp = Math.floor(b.hp * statMult * 10);
     const luck = Math.floor(b.luck * statMult);
 
-    // ⚡ Английские названия для картинок
     const adjEn = {
         'Железный': 'iron', 'Стальной': 'steel', 'Серебряный': 'silver',
         'Рунический': 'runic', 'Тёмный': 'dark', 'Светлый': 'light',
@@ -117,16 +120,12 @@ function genItem(tier, rarity, isBoss, adjName, typeName) {
         'Древний': 'ancient', 'Кровавый': 'blood', 'Благословенный': 'blessed'
     }[adj.n] || 'iron';
 
-    const typeEn = {
-        'weapon': 'dagger', 
-        'shield': 'shield', 
-        'amulet': 'amulet'
-    }[type.base] || 'dagger';
+    const typeEn = type.en || 'dagger'; // ⚡ Берем английское имя из ITEM_TYPES
 
     return {
         name: `${adj.n} ${type.n} +${tier}`,
         icon: type.icon,
-        img: `${adjEn}_${typeEn}.png`, // ⚡ ДОБАВИЛИ КАРТИНКУ
+        img: `${adjEn}_${typeEn}.png`,
         type: type.base,
         slot: type.base,
         rar: rarity,

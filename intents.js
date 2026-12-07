@@ -24,23 +24,20 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
   });
 
-  // ⚡ ИСПРАВЛЕННЫЙ ЗАПРОС СОСТОЯНИЯ (БЕРЕТ ИЗ БАЗЫ)
   socket.on('intent:request_state', async () => {
     const charId = socket.data.charId;
     if (!charId) return socket.emit('error_msg', 'no_char_id');
     
     let S = null;
     
-    // Принудительно берем из базы данных
     if (supabase) {
       const { data, error } = await supabase.from('players').select('*').eq('char_id', charId).single();
       if (!error && data && data.data) { 
           S = data.data; 
-          players[charId] = S; // Обновляем память
+          players[charId] = S; 
       }
     }
     
-    // Если в базе нет, берем из памяти (например, если персонаж только что создан)
     if (!S) S = players[charId];
     
     if (!S) return socket.emit('no_player');
@@ -107,23 +104,24 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (it.slot === 'weapon' || it.type === 'weapon') targetSlot = 'weapon';
     if (it.slot === 'amulet' || it.type === 'amulet') targetSlot = 'amulet';
 
-    if (S.equip[targetSlot]) {
-      S.inv.push(S.equip[targetSlot]);
-    }
+    // ⚡ Создаем объект equip, если его нет
+    if (!S.equip) S.equip = { weapon: null, armor: null, amulet: null };
 
-    // ⚡ УДАЛЯЕМ ИЗ РЮКЗАКА
+    // ⚡ Принудительно удаляем из рюкзака
     S.inv.splice(data.index, 1);
     
-    // ⚡ НАДЕВАЕМ
+    // ⚡ Принудительно надеваем
     S.equip[targetSlot] = it;
 
-    // ⚡ ПРИНУДИТЕЛЬНО СОХРАНЯЕМ В БАЗУ
+    // ⚡ Принудительно сохраняем в базу
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
         if (error) {
             console.error('❌ ОШИБКА БАЗЫ ПРИ НАДЕВАНИИ:', error.message);
             socket.emit('toast', '❌ Ошибка базы данных!');
             return;
+        } else {
+            console.log('✅ УСПЕШНО СОХРАНЕНО В БАЗУ:', JSON.stringify(S.equip));
         }
     }
     
@@ -136,7 +134,7 @@ module.exports = function registerIntents(io, socket, ctx) {
   socket.on('intent:unequip_item', async (data) => {
     const charId = socket.data.charId;
     const S = players[charId];
-    if (!S) return;
+    if (!S || !S.equip) return;
 
     let actualSlot = data.slot;
     if (!S.equip[actualSlot]) {

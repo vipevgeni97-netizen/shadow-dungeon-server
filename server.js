@@ -126,7 +126,6 @@ function generateFinalLoot(party) {
     const d = party.dungeonData || {};
     const diffKey = party.difficulty || 'bronze';
     const dm = diffKey === 'gold' ? 4 : (diffKey === 'silver' ? 2 : 1);
-    
     const leaderLvl = (party.members && party.members.length > 0 && party.members[0].lvl) ? party.members[0].lvl : 1;
     
     const gold = Math.floor((100 + (d.id || 1) * 80 + leaderLvl * 15) / 10 * dm);
@@ -186,7 +185,6 @@ function generateFinalLoot(party) {
     return { gold, xp, materials, items };
 }
 
-// ================= РАСПРЕДЕЛЕНИЕ ЛУТА =================
 function distributeLootServer(party) {
     if (!party || !party.loot) return;
     if (party.lootTimer) clearTimeout(party.lootTimer);
@@ -519,7 +517,7 @@ io.on('connection', (socket) => {
         socket.emit('save_player', p);
     });
 
-    // ГРУППЫ И БОЙ
+    // ================= ГРУППЫ И БОЙ =================
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
@@ -737,12 +735,10 @@ io.on('connection', (socket) => {
     });
 
     socket.on('use_skill', (data) => {
-        let party = null;
-        let charId = socket.data.charId || data.charId;
+        const charId = socket.data.charId || data.charId;
+        // Оптимизированный поиск группы
+        const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
         
-        for (const pId in parties) {
-            if (parties[pId].members.some(m => m.id === charId)) { party = parties[pId]; break; }
-        }
         if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
 
         const attacker = party.members.find(m => m.id === charId);
@@ -757,21 +753,71 @@ io.on('connection', (socket) => {
         const sk = classData.skills.find(s => s.id === data.skillId);
         if (!sk) return;
         
-        if (sk.heal) {
-            const healAmount = Math.floor(st.hpMax * sk.heal);
-            attacker.hp = Math.min(st.hpMax, attacker.hp + healAmount);
+        // 1. ЛЕЧЕНИЕ
+        if (sk.heal || sk.type === 'massheal') {
+            const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));
+            
+            if (sk.type === 'massheal') {
+                party.members.forEach(m => {
+                    if (!m.dead) {
+                        const mStats = calcStats(m);
+                        m.hp = Math.min(mStats.hpMax, m.hp + healAmount);
+                    }
+                });
+                broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил всю группу на ${healAmount} HP!` });
+            } else {
+                attacker.hp = Math.min(st.hpMax, attacker.hp + healAmount);
+                broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил себя на ${healAmount} HP!` });
+            }
             broadcastToParty(party, 'party_updated', party);
-            broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил себя на ${healAmount} HP!` });
             return;
         }
 
-        let enemy = party.enemies.find(e => e.id === data.targetId && e.hp > 0);
+        // 2. БАФФЫ
+        if (sk.type === 'buff') {
+            if (sk.buff === 'atk') attacker.buffAtk = sk.val;
+            if (sk.buff === 'def') attacker.buffDef = sk.val;
+            broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} применил бафф: ${sk.name}!` });
+            return;
+        }
+
+        // 3. АОЕ УРОН
+        if (sk.type === 'aoe' || sk.aoe === true) {
+            const mult = sk.mult || 1.0;
+            broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} использует ${sk.icon} ${sk.name} по всем врагам!` });
+            
+            party.enemies.forEach(enemy => {
+                if (enemy.hp > 0) {
+                    let finalDmg = Math.max(1, Math.round((st.atk * mult) - enemy.def));
+                    enemy.hp = Math.max(0, enemy.hp - finalDmg);
+                    
+                    broadcastToParty(party, 'enemy_hit', { 
+                        enemyId: String(enemy.id), newHp: enemy.hp, isDead: enemy.hp <= 0, 
+                        attackerName: `${attacker.name} (АОЕ)`, dmg: finalDmg, isCrit: false, newCount: enemy.count || 1 
+                    });
+                    
+                    if (enemy.hp <= 0 && enemy.count <= 1) enemy.dead = true;
+                }
+            });
+            checkBossPhase(party, party.enemies[0]);
+            checkWaveCleared(party);
+            return;
+        }
+
+        // 4. ОДИНОЧНЫЙ УРОН И DOT
+        let enemy = party.enemies.find(e => (e.id === data.enemyId || e.id === data.targetId) && e.hp > 0);
         if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
         if (!enemy) return;
 
+        if (sk.type === 'dot') {
+            const dotDmg = Math.round(st.atk * (sk.mult || 0.8));
+            enemy.dot = { dmg: dotDmg, turns: sk.duration || 3, name: sk.name };
+            broadcastToParty(party, 'system_msg', { text: `💀 ${attacker.name} проклял ${enemy.name}! Урон: ${dotDmg} в течение ${enemy.dot.turns} ходов.` });
+            return;
+        }
+
         let mult = sk.mult || 1.0;
         let hits = sk.hits || 1;
-        
         let baseDmg = st.atk * mult * hits;
         let finalDmg = Math.max(1, Math.round(baseDmg - enemy.def));
 
@@ -780,16 +826,7 @@ io.on('connection', (socket) => {
         if (enemy.hp === 0 && enemy.count > 1) {
             enemy.count--;
             enemy.hp = enemy.maxHp;
-            const skillHitData = {
-                enemyId: String(enemy.id),
-                newHp: Number(enemy.hp) || 0,
-                isDead: false,
-                attackerName: `${attacker.name} (Скилл)`,
-                dmg: Number(finalDmg) || 0,
-                isCrit: false,
-                newCount: Number(enemy.count) || 1
-            };
-            broadcastToParty(party, 'enemy_hit', skillHitData);
+            broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, isDead: false, attackerName: `${attacker.name} (Скилл)`, dmg: finalDmg, isCrit: false, newCount: enemy.count });
             broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
             return;
         } else if (enemy.hp === 0 && enemy.count <= 1) {
@@ -797,16 +834,7 @@ io.on('connection', (socket) => {
             socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
         }
 
-        const skillHitData = {
-            enemyId: String(enemy.id),
-            newHp: Number(enemy.hp) || 0,
-            isDead: !!enemy.dead,
-            attackerName: `${attacker.name} (Скилл)`,
-            dmg: Number(finalDmg) || 0,
-            isCrit: false,
-            newCount: Number(enemy.count) || 1
-        };
-        broadcastToParty(party, 'enemy_hit', skillHitData);
+        broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, isDead: !!enemy.dead, attackerName: `${attacker.name} (Скилл)`, dmg: finalDmg, isCrit: false, newCount: enemy.count || 1 });
         
         checkBossPhase(party, enemy);
         checkWaveCleared(party);
@@ -1047,7 +1075,7 @@ function spawnBoss(party) {
 }
 
 function checkBossPhase(party, boss) {
-    if (!boss.boss || boss.dead || boss.isCopy) return;
+    if (!boss || !boss.boss || boss.dead || boss.isCopy) return;
     const pct = boss.hp / boss.maxHp;
     const d = party.dungeonData;
 
@@ -1091,6 +1119,18 @@ function startEnemyTurnLoop(partyId) {
         const alivePlayers = party.members.filter(m => !m.dead && m.hp > 0);
 
         if (aliveEnemies.length === 0 || alivePlayers.length === 0) return;
+
+        // Обработка DoT (Проклятий)
+        aliveEnemies.forEach(enemy => {
+            if (enemy.dot && enemy.dot.turns > 0) {
+                enemy.hp = Math.max(0, enemy.hp - enemy.dot.dmg);
+                enemy.dot.turns--;
+                broadcastToParty(party, 'system_msg', { text: `💀 ${enemy.name} страдает от ${enemy.dot.name}: -${enemy.dot.dmg} HP.` });
+                if (enemy.hp === 0 && enemy.count <= 1) enemy.dead = true;
+            }
+        });
+        checkWaveCleared(party);
+        if (party.status !== 'in_progress') return;
 
         if (party.bossPhase && party.enemies[0] && !party.enemies[0].dead && party.enemies[0].name.includes('Жироклык')) {
             party.bossTurn = (party.bossTurn || 0) + 1;

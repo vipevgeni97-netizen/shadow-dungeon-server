@@ -78,29 +78,34 @@ module.exports = function registerIntents(io, socket, ctx) {
     const charId = socket.data.charId;
     const S = players[charId];
     
+    console.log("🔥 ПОПЫТКА НАДЕТЬ:", data, "ИНВЕНТАРЬ:", S ? S.inv : "НЕТ ПЕРСОНАЖА");
+
     if (!S || !S.inv || !S.inv[data.index]) {
+      console.log("❌ ОШИБКА: предмет не найден!");
       return socket.emit('toast', '❌ Ошибка: предмет не найден!');
     }
 
     const it = S.inv[data.index];
-    
+    console.log("🔥 ПРЕДМЕТ:", it);
+
     if (it.slot === 'misc' || !['weapon', 'armor', 'amulet', 'shield'].includes(it.slot)) {
+      console.log("❌ ОШИБКА: нельзя надеть, слот:", it.slot);
       return socket.emit('toast', '❌ Этот предмет нельзя надеть!');
     }
 
     if (it.reqLvl && S.lvl < it.reqLvl) {
+      console.log("❌ ОШИБКА: уровень мал");
       return socket.emit('toast', '❌ Нужен ' + it.reqLvl + ' уровень!');
     }
 
-    if (S.equip[it.slot]) {
-      S.inv.push(S.equip[it.slot]);
+    // ⚡ ИСПРАВЛЕНИЕ: Щит всегда надеваем в слот armor
+    const targetSlot = (it.slot === 'shield') ? 'armor' : it.slot;
+    
+    if (S.equip[targetSlot]) {
+      S.inv.push(S.equip[targetSlot]);
     }
 
-    const targetSlot = (it.slot === 'shield') ? 'armor' : it.slot;
-if (S.equip[targetSlot]) {
-    S.inv.push(S.equip[targetSlot]);
-}
-S.equip[targetSlot] = it;
+    S.equip[targetSlot] = it;
     S.inv.splice(data.index, 1);
 
     await savePlayer(S);
@@ -133,7 +138,16 @@ S.equip[targetSlot] = it;
     if (!S || !S.inv[data.index]) return;
 
     const it = S.inv[data.index];
-    const price = Math.floor((it.price || 10) * 0.3);
+    
+    // Считаем цену: если в базе её нет, берем формулу
+    let price = it.price;
+    if (!price || isNaN(price)) {
+        const baseValue = (it.atk || 0) + (it.def || 0) + (it.hp || 0) + (it.luck || 0) * 3;
+        price = Math.floor(baseValue * 0.3) + 10;
+    } else {
+        price = Math.floor(price * 0.3); // 30% от стоимости
+    }
+
     S.silver += price;
     S.totalGold = (S.totalGold || 0) + price;
 
@@ -154,8 +168,6 @@ S.equip[targetSlot] = it;
     if (!S || !S.inv[data.index]) return;
 
     const it = S.inv[data.index];
-    
-    // Простая формула добычи
     const scrap = Math.floor(20 * ((it.tier || 0) + 1));
     const dust = Math.floor(10 * ((it.tier || 0) + 1));
 
@@ -191,22 +203,4 @@ S.equip[targetSlot] = it;
     socket.emit('player_state', publicState(S));
     socket.emit('toast', '🎒 Инвентарь расширен до ' + S.invMax + ' слотов!');
   });
-// --- УДАЛЕНИЕ ПЕРСОНАЖА ---
-socket.on('intent:delete_player', async () => {
-  const charId = socket.data.charId;
-  if (!charId) return;
-
-  // Удаляем из памяти сервера
-  delete players[charId];
-
-  // Удаляем из базы данных Supabase
-  if (supabase) {
-    try { 
-      await supabase.from('players').delete().eq('char_id', charId); 
-    } catch(e) { console.error('Ошибка удаления:', e); }
-  }
-
-  // Говорим клиенту, что всё удалено
-  socket.emit('player_deleted');
-});
 };

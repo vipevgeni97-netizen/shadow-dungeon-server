@@ -2,6 +2,38 @@
 const { createNewPlayer, publicState } = require('./playerState.js');
 const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS } = require('./gameData.js');
 
+// ⚡ Формула опыта
+const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
+
+// ⚡ ФУНКЦИЯ УТОМЛЕНИЯ АТАКИ (4 секунды)
+function applyFatigue(S) {
+    const now = Date.now();
+    if (!S.lastAttackTime) S.lastAttackTime = 0;
+    const elapsed = now - S.lastAttackTime;
+    const FATIGUE_MS = 4000;
+    
+    let currentAtk = calcStats(S).atk;
+    if (elapsed < FATIGUE_MS) {
+        const t = elapsed / FATIGUE_MS;
+        currentAtk = Math.max(1, Math.round(1 + (currentAtk - 1) * t));
+    }
+    S.lastAttackTime = now;
+    return currentAtk;
+}
+
+// ⚡ ФУНКЦИЯ ПРОВЕРКИ ПОВЫШЕНИЯ УРОВНЯ (Без calcStats, чтобы не было циклической ошибки)
+function checkLevelUp(S, socket) {
+    let leveledUp = false;
+    while (S.xp >= XP_NEED(S.lvl)) {
+        S.xp -= XP_NEED(S.lvl);
+        S.lvl++;
+        S.points = (S.points || 0) + 3;
+        leveledUp = true;
+        if (socket) socket.emit('toast', `🎉 Уровень ${S.lvl}! +3 очка характеристик.`);
+    }
+    return leveledUp;
+}
+
 // --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ДЛЯ КВЕСТОВ ---
 function genQuest(lvl) {
     const type = Math.random() < 0.6 ? 'hunt' : 'bounty';
@@ -159,7 +191,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', `🔨 Разобрано: +${scrap} лома, +${dust} пыли.`);
   });
 
-  // ⚡ ВЫБРАСЫВАНИЕ ПРЕДМЕТОВ И МАТЕРИАЛОВ (ПОЛНОСТЬЮ НА СЕРВЕРЕ)
+  // ⚡ ВЫБРАСЫВАНИЕ ПРЕДМЕТОВ И МАТЕРИАЛОВ
   socket.on('intent:throw_item', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
     if (!S || !S.inv[data.index]) return;
@@ -295,25 +327,26 @@ module.exports = function registerIntents(io, socket, ctx) {
       return { id: 'rift_' + Date.now(), name: `${m.n} #${n}`, icon: m.i, dead: false, hp: hpMax, hpMax: hpMax, atk, def, xp, rift: true, riftNum: n, power: Math.round(power * 100) };
   }
 
-  // ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ (С ВОЗВРАЩЕННЫМ СТАКИВАНИЕМ)
+  // ⚡ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ
   async function handleRiftMobDeath(charId, rift) {
       const S = players[charId]; if (!S) return;
       
-      // 1. Награды и статистика
       rift.killed++; 
       S.riftTotalKills = (S.riftTotalKills || 0) + 1; 
       S.riftBest = Math.max(S.riftBest || 0, rift.killed);
       
       const xp = rift.mob.xp; 
+      S.xp += xp; 
       S.silver += Math.floor(xp / 2); 
       S.totalGold = (S.totalGold || 0) + Math.floor(xp / 2);
       
-      // 2. Дроп предметов (Рог, Крыло, Глаз) — 100% с каждого моба
+      // ⚡ ПРОВЕРКА УРОВНЯ ЗА МОБА
+      checkLevelUp(S, socket);
+      
       let dropMsg = '';
       const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
-      
-      // ⚡ ВОЗВРАЩЕНО: Проверка на стакивание (объединение) предметов
       const existingItem = S.inv.find(it => it.name === template.name && it.rar === template.rar);
+      
       if (existingItem) {
           existingItem.count = (existingItem.count || 1) + 1;
           dropMsg = ` 🎁 Выпал предмет: ${existingItem.name} (x${existingItem.count})!`;
@@ -327,7 +360,6 @@ module.exports = function registerIntents(io, socket, ctx) {
           }
       }
 
-      // 3. ⚡ ЗАСЧИТЫВАЕМ КВЕСТЫ И ОБУЧЕНИЕ
       let questDoneMsg = '';
       for (let i = S.quests.length - 1; i >= 0; i--) {
           const q = S.quests[i];
@@ -337,7 +369,8 @@ module.exports = function registerIntents(io, socket, ctx) {
                   S.silver += q.gold; S.totalGold += q.gold;
                   S.xp += q.xp; 
                   
-                  // Проверка туториала для выполнения заказа (bounty)
+                  checkLevelUp(S, socket);
+                  
                   if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
                       const step = TUTORIAL_STEPS[S.tutorial.step];
                       if (step && step.id === 'bounty') {
@@ -353,20 +386,15 @@ module.exports = function registerIntents(io, socket, ctx) {
           }
       }
 
-      // 4. ⚡ ПРОВЕРКА ОБУЧЕНИЯ (Шаг 5 - Разлом)
       if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
           const step = TUTORIAL_STEPS[S.tutorial.step];
-          if (step && step.id === 'rift') {
-              S.tutorial.ready = true;
-          }
+          if (step && step.id === 'rift') S.tutorial.ready = true;
       }
 
-      // 5. Сохраняем и отправляем данные клиенту
       await savePlayer(S);
       socket.emit('rift_mob_dead', { xp, dropMsg, mobName: rift.mob.name, killed: rift.killed, silver: Math.floor(xp/2), questDoneMsg });
       socket.emit('player_state', publicState(S)); 
       
-      // 6. Спавним следующего моба (ТОЛЬКО ОДИН РАЗ)
       rift.num++; 
       rift.mob = genRiftMob(rift.num); 
       rift.nextSpawn = Date.now() + 20000;
@@ -378,7 +406,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       const charId = socket.data.charId; const S = players[charId]; if (!S) return;
       if (activeRifts[charId]) return socket.emit('toast', 'Вы уже в разломе!');
       const st = calcStats(S); S.hp = st.hpMax; S.mp = st.mpMax;
-      const state = { killed: 0, num: 1, mob: genRiftMob(1), nextAttack: Date.now() + 3000 + Math.random() * 4000, nextSpawn: Date.now() + 20000 };
+      const state = { killed: 0, num: 1, mob: genRiftMob(1), nextAttack: Date.now() + 3000 + Math.random() * 4000, nextSpawn: Date.now() + 20000, lastAttackTime: 0 };
       activeRifts[charId] = state;
       const sendState = () => { socket.emit('rift_state', { mob: state.mob, killed: state.killed, num: state.num, nextAttack: state.nextAttack, nextSpawn: state.nextSpawn, playerHp: S.hp, playerMp: S.mp }); };
       sendState(); socket.emit('toast', '🌌 Вы вошли в разлом!');
@@ -405,13 +433,20 @@ module.exports = function registerIntents(io, socket, ctx) {
       }, 20000);
   });
 
+  // ⚡ АТАКА В РАЗЛОМЕ С УТОМЛЕНИЕМ
   socket.on('intent:rift_attack', async () => {
       const charId = socket.data.charId; const S = players[charId]; const rift = activeRifts[charId];
       if (!S || !rift || rift.mob.dead) return;
-      const st = calcStats(S); const mob = rift.mob;
-      let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - mob.def * 0.6));
-      const isCrit = Math.random() < st.crit; if (isCrit) dmg = Math.round(dmg * 1.7);
-      mob.hp = Math.max(0, mob.hp - dmg); socket.emit('rift_monster_hit', { dmg, isCrit, mobName: mob.name, mobHp: mob.hp, attacker: S.name });
+      
+      const currentAtk = applyFatigue(S); 
+      const mob = rift.mob;
+      let dmg = Math.max(1, Math.round(currentAtk * (0.85 + Math.random() * 0.3) - mob.def * 0.6));
+      const isCrit = Math.random() < calcStats(S).crit; 
+      if (isCrit) dmg = Math.round(dmg * 1.7);
+      
+      mob.hp = Math.max(0, mob.hp - dmg); 
+      socket.emit('rift_monster_hit', { dmg, isCrit, mobName: mob.name, mobHp: mob.hp, attacker: S.name });
+      
       if (mob.hp <= 0) { mob.dead = true; await handleRiftMobDeath(charId, rift); await savePlayer(S); }
   });
 
@@ -431,17 +466,15 @@ module.exports = function registerIntents(io, socket, ctx) {
     const S = players[charId];
     if (!S) return;
 
-    const potType = data.type; // 'hp' или 'mp'
+    const potType = data.type; 
     const now = Date.now();
-    const POT_CD_MS = 5000; // 5 секунд кулдаун
+    const POT_CD_MS = 5000; 
 
-    // Серверная проверка кулдауна
     if (now - (S.lastPot || 0) < POT_CD_MS) {
         const left = Math.ceil((POT_CD_MS - (now - S.lastPot)) / 1000);
         return socket.emit('toast', `⏳ Перезарядка зелья: ${left}с`);
     }
 
-    // Проверка наличия
     if (potType === 'hp') {
         if (!S.pot || S.pot.hp <= 0) return socket.emit('toast', '❌ Нет зелий HP!');
         S.pot.hp--;
@@ -452,7 +485,6 @@ module.exports = function registerIntents(io, socket, ctx) {
         return;
     }
 
-    // Восстановление (30% от максимума)
     const st = calcStats(S);
     if (potType === 'hp') {
         const heal = Math.floor(st.hpMax * 0.3); 
@@ -462,9 +494,8 @@ module.exports = function registerIntents(io, socket, ctx) {
         S.mp = Math.min(st.mpMax, S.mp + heal);
     }
 
-    S.lastPot = now; // Записываем время использования
+    S.lastPot = now; 
 
-    // Проверка обучения (Шаг с зельями)
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
         if (step && step.id === 'potions') {
@@ -473,7 +504,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
 
     await savePlayer(S);
-    socket.emit('player_state', publicState(S)); // Обновляем клиент
+    socket.emit('player_state', publicState(S)); 
     socket.emit('toast', potType === 'hp' ? '🧪 Здоровье восстановлено!' : '🔷 Мана восстановлена!');
   });
 

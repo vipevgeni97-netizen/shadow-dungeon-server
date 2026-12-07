@@ -1,6 +1,6 @@
 // intents.js
 const { createNewPlayer, publicState } = require('./playerState.js');
-const { calcStats, CLASSES, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, TUTORIAL_STEPS } = require('./gameData.js');
+const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS } = require('./gameData.js');
 
 // --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ДЛЯ КВЕСТОВ ---
 function genQuest(lvl) {
@@ -103,7 +103,8 @@ module.exports = function registerIntents(io, socket, ctx) {
     const st = calcStats(S);
     if (S.hp > st.hpMax) S.hp = st.hpMax;
     if (S.mp > st.mpMax) S.mp = st.mpMax;
-  // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
+
+    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
         if (step && step.id === 'stats' && step.isDone(S)) {
@@ -162,7 +163,8 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     S.equip[targetSlot] = it;
     S.inv.splice(data.index, 1);
-  // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
+
+    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
         if (step && step.id === 'equip' && step.isDone(S)) {
@@ -170,6 +172,7 @@ module.exports = function registerIntents(io, socket, ctx) {
         }
     }
 
+    // ⚡ Сохраняем в базу и ждем ответа
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
         if (error) {
@@ -192,6 +195,7 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     let actualSlot = data.slot;
     
+    // ⚡ Если в указанном слоте пусто, ищем ЛЮБОЙ непустой слот
     if (!S.equip || !S.equip[actualSlot]) {
         for (let slot in (S.equip || {})) {
             if (S.equip[slot]) {
@@ -209,6 +213,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.inv.push(it);
     S.equip[actualSlot] = null;
 
+    // ⚡ Сохраняем в базу и ждем ответа
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
         if (error) {
@@ -337,6 +342,14 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.silver -= cost;
     S.skillLv[skId] = currentLv + 1;
 
+    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
+    if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+        const step = TUTORIAL_STEPS[S.tutorial.step];
+        if (step && step.id === 'skill' && step.isDone(S)) {
+            S.tutorial.ready = true;
+        }
+    }
+
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
         if (error) {
@@ -419,56 +432,4 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('player_state', publicState(S));
     socket.emit('toast', `📜 Цепочка «${chain.name}» начата!`);
   });
-// --- ОБУЧЕНИЕ ---
-socket.on('intent:accept_tutorial', async () => {
-  const charId = socket.data.charId;
-  const S = players[charId];
-  if (!S || !S.tutorial) return;
-
-  S.tutorial.status = 'active';
-  S.tutorial.step = 0;
-  S.tutorial.ready = false;
-
-  await savePlayer(S);
-  socket.emit('player_state', publicState(S));
-  socket.emit('toast', '🎓 Обучение началось!');
-});
-
-socket.on('intent:decline_tutorial', async () => {
-  const charId = socket.data.charId;
-  const S = players[charId];
-  if (!S || !S.tutorial) return;
-
-  S.tutorial.status = 'declined';
-
-  await savePlayer(S);
-  socket.emit('player_state', publicState(S));
-  socket.emit('toast', 'Обучение пропущено.');
-});
-
-socket.on('intent:claim_tutorial_reward', async () => {
-  const charId = socket.data.charId;
-  const S = players[charId];
-  if (!S || !S.tutorial || !S.tutorial.ready) return;
-
-  const step = TUTORIAL_STEPS[S.tutorial.step];
-  if (!step) return;
-  
-  const r = step.reward || {};
-  if (r.silver) { S.silver += r.silver; S.totalGold = (S.totalGold || 0) + r.silver; }
-  if (r.skull) { S.materials.skull = (S.materials.skull || 0) + r.skull; }
-  if (r.potion_hp) { S.pot.hp = (S.pot.hp || 0) + r.potion_hp; }
-  // Опыт мы пока не трогаем, чтобы не усложнять, но можно добавить.
-
-  S.tutorial.step++;
-  S.tutorial.ready = false;
-
-  if (S.tutorial.step >= TUTORIAL_STEPS.length) {
-      S.tutorial.status = 'complete';
-  }
-
-  await savePlayer(S);
-  socket.emit('player_state', publicState(S));
-  socket.emit('toast', '🎁 Награда получена!');
-});
 };

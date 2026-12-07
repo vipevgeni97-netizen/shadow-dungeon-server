@@ -271,11 +271,13 @@ io.on('connection', (socket) => {
 
     socket.on('set_char_id', (charId) => { socket.data.charId = charId; });
 
+    // ⚡ ИСПРАВЛЕННАЯ ЗАГРУЗКА ПЕРСОНАЖА
     socket.on('load_player', async (charId) => {
         if (!supabase) return;
         try {
             const { data } = await supabase.from('players').select('*').eq('char_id', charId).single();
             if (data && data.data) {
+                // ⚡ Обновляем память сервера свежими данными из базы
                 players[charId] = data.data; 
                 socket.emit('player_state', publicState(data.data));
             } else { socket.emit('player_state', null); }
@@ -285,7 +287,6 @@ io.on('connection', (socket) => {
 
     socket.on('save_player', (playerData) => {
         // ВРЕМЕННО: Клиент больше не может сохранять данные напрямую.
-        // Сервер делает это сам через savePlayer().
     });
 
     socket.on('get_world_boss_status', () => { socket.emit('world_boss_status', worldBoss); });

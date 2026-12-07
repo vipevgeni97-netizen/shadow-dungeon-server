@@ -44,7 +44,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     const S = players[charId];
     if (!S || S.points <= 0) return;
 
-    const stat = data.stat;
+    const stat = data.stat; // 'atk', 'def', 'hp', 'mp', 'crit'
     if (!['atk', 'def', 'hp', 'mp', 'crit'].includes(stat)) return;
 
     S.points--;
@@ -110,9 +110,14 @@ module.exports = function registerIntents(io, socket, ctx) {
     // ⚡ ПРИНУДИТЕЛЬНО СОХРАНЯЕМ В БАЗУ
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
-        if (error) console.error('❌ ОШИБКА БАЗЫ ПРИ НАДЕВАНИИ:', error.message);
+        if (error) {
+            console.error('❌ ОШИБКА БАЗЫ ПРИ НАДЕВАНИИ:', error.message, error.details, error.hint);
+            socket.emit('toast', '❌ Ошибка базы данных!');
+            return;
+        }
     }
     
+    // Отправляем клиенту
     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === charId);
     if (s) s.emit('player_state', publicState(S));
     

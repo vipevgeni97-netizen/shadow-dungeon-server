@@ -198,6 +198,8 @@ function getSetBonus(equip, adjName) {
 
 // === ЭКСПОРТ ===
 module.exports = { 
+    RACES,
+    CLASSES,
     DUNGEONS, 
     generateBossLoot, 
     genItem,
@@ -205,6 +207,5 @@ module.exports = {
     getSetBonus,
     GATHERING_DATA, 
     CRAFTING_DATA,
-    ADJ_BY_DUNGEON, 
-    CLASSES
+    ADJ_BY_DUNGEON
 };

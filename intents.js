@@ -319,7 +319,7 @@ module.exports = function registerIntents(io, socket, ctx) {
           dropMsg = ` ❌ Рюкзак полон! Предмет не выпал.`;
       }
 
-      // 3. ⚡ ЗАСЧИТЫВАЕМ КВЕСТЫ
+      // 3. ⚡ ЗАСЧИТЫВАЕМ КВЕСТЫ И ОБУЧЕНИЕ
       let questDoneMsg = '';
       for (let i = S.quests.length - 1; i >= 0; i--) {
           const q = S.quests[i];
@@ -328,13 +328,24 @@ module.exports = function registerIntents(io, socket, ctx) {
               if (q.progress >= q.need) {
                   S.silver += q.gold; S.totalGold += q.gold;
                   S.xp += q.xp; 
+                  
+                  // Проверка туториала для выполнения заказа (bounty)
+                  if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+                      const step = TUTORIAL_STEPS[S.tutorial.step];
+                      if (step && step.id === 'bounty') {
+                          S.flags = S.flags || {};
+                          S.flags.bountyCompleted = true;
+                          S.tutorial.ready = true;
+                      }
+                  }
+                  
                   questDoneMsg += ` ✅ Квест "${q.title}" выполнен!`;
                   S.quests.splice(i, 1);
               }
           }
       }
 
-      // 4. ⚡ ПРОВЕРКА ОБУЧЕНИЯ (Шаг 5)
+      // 4. ⚡ ПРОВЕРКА ОБУЧЕНИЯ (Шаг 5 - Разлом)
       if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
           const step = TUTORIAL_STEPS[S.tutorial.step];
           if (step && step.id === 'rift') {
@@ -404,6 +415,54 @@ module.exports = function registerIntents(io, socket, ctx) {
           delete activeRifts[charId]; await savePlayer(S);
           socket.emit('rift_end', { success: true, killed, msg: `🌌 Вы покинули разлом. Убито: ${killed}.` });
       }
+  });
+
+  // ================= ИСПОЛЬЗОВАНИЕ ЗЕЛИЙ =================
+  socket.on('intent:use_potion', async (data) => {
+    const charId = socket.data.charId; 
+    const S = players[charId];
+    if (!S) return;
+
+    const potType = data.type; // 'hp' или 'mp'
+    const now = Date.now();
+    const POT_CD_MS = 5000; 
+
+    if (now - (S.lastPot || 0) < POT_CD_MS) {
+        return socket.emit('toast', '⏳ Зелье ещё перезаряжается!');
+    }
+
+    if (potType === 'hp') {
+        if (S.pot.hp <= 0) return socket.emit('toast', 'Нет зелий HP!');
+        S.pot.hp--;
+    } else if (potType === 'mp') {
+        if (S.pot.mp <= 0) return socket.emit('toast', 'Нет зелий MP!');
+        S.pot.mp--;
+    } else {
+        return;
+    }
+
+    const st = calcStats(S);
+    if (potType === 'hp') {
+        const heal = Math.floor(st.hpMax * 0.3); // Лечит 30%
+        S.hp = Math.min(st.hpMax, S.hp + heal);
+    } else {
+        const heal = Math.floor(st.mpMax * 0.3);
+        S.mp = Math.min(st.mpMax, S.mp + heal);
+    }
+
+    S.lastPot = now;
+
+    // Проверка обучения (Шаг с зельями)
+    if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+        const step = TUTORIAL_STEPS[S.tutorial.step];
+        if (step && step.id === 'potions') {
+            S.tutorial.ready = true;
+        }
+    }
+
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S)); 
+    socket.emit('toast', potType === 'hp' ? '🧪 Здоровье восстановлено!' : '🔷 Мана восстановлена!');
   });
 
   // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ =================

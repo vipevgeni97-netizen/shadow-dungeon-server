@@ -44,35 +44,33 @@ module.exports = function registerIntents(io, socket, ctx) {
     const S = players[charId];
     if (!S || S.points <= 0) return;
 
-    const stat = data.stat; // 'atk', 'def', 'hp', 'mp', 'crit'
+    const stat = data.stat;
     if (!['atk', 'def', 'hp', 'mp', 'crit'].includes(stat)) return;
 
     S.points--;
     S.stats[stat] = (S.stats[stat] || 0) + 1;
 
-    // Пересчитываем здоровье и ману
     const st = calcStats(S);
     if (S.hp > st.hpMax) S.hp = st.hpMax;
     if (S.mp > st.mpMax) S.mp = st.mpMax;
 
     await savePlayer(S);
-    
-    // ⚡ ДОБАВЛЕНО: Отправляем обновленное состояние клиенту
     socket.emit('player_state', publicState(S));
   });
 
+  // --- ОТДЫХ В ЛАГЕРЕ ---
   socket.on('intent:camp_rest', async () => {
     const charId = socket.data.charId;
     const S = players[charId];
     if (!S) return;
 
     const st = calcStats(S);
-    console.log('🔥 ОТДЫХ: СТАРЫЙ HP:', S.hp, 'НОВЫЙ HP:', st.hpMax); // ⚡ ДОБАВЬ ЭТУ СТРОКУ
-    
     S.hp = st.hpMax;
     S.mp = st.mpMax;
 
     await savePlayer(S);
     socket.emit('player_state', publicState(S));
     socket.emit('toast', '🔥 Здоровье и мана восстановлены!');
-});
+  });
+
+}; // ⚡ ЗАКРЫВАЮЩАЯ СКОБКА

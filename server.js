@@ -28,7 +28,6 @@ let worldBoss = {
 };
 let worldBossAttackInterval = null;
 
-// ================= ЗАГРУЗКА ДАННЫХ =================
 async function loadAllDataFromDB() {
     if (!supabase) return;
     try {
@@ -73,7 +72,6 @@ setInterval(async () => {
     } catch (e) {}
 }, 5000);
 
-// ================= МИРОВОЙ БОСС =================
 function spawnWorldBoss() {
     if (worldBoss.active) return; 
 
@@ -334,7 +332,7 @@ io.on('connection', (socket) => {
         }
     });
 
-    // ================= КУЗНИЦА =================
+    // КУЗНИЦА
     socket.on('start_craft', (data) => {
         const charId = socket.data.charId;
         const p = players[charId];
@@ -383,7 +381,7 @@ io.on('connection', (socket) => {
         }, CRAFT_TIME);
     });
 
-    // ================= МАСТЕРСКАЯ =================
+    // МАСТЕРСКАЯ
     socket.on('start_workshop', (data) => {
         const charId = socket.data.charId;
         const p = players[charId];
@@ -465,7 +463,7 @@ io.on('connection', (socket) => {
         socket.emit('workshop_canceled');
     });
 
-    // ================= АУКЦИОН =================
+    // АУКЦИОН
     socket.on('get_auction_lots', () => {
         socket.emit('auction_data', Object.values(auctionLots));
     });
@@ -521,7 +519,7 @@ io.on('connection', (socket) => {
         socket.emit('save_player', p);
     });
 
-    // ================= ГРУППЫ И БОЙ =================
+    // ГРУППЫ И БОЙ
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
@@ -738,47 +736,45 @@ io.on('connection', (socket) => {
         checkWaveCleared(party);
     });
 
-    socket.on('use_skill', (data) => {
-        let party = null;
-        let charId = socket.data.charId || data.charId;
-        
-        for (const pId in parties) {
-            if (parties[pId].members.some(m => m.id === charId)) { party = parties[pId]; break; }
-        }
-        if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
+   socket.on('use_skill', (data) => {
+    let party = null;
+    let charId = socket.data.charId || data.charId;
+    
+    for (const pId in parties) {
+        if (parties[pId].members.some(m => m.id === charId)) { party = parties[pId]; break; }
+    }
+    if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
 
-        const attacker = party.members.find(m => m.id === charId);
-        if (!attacker || attacker.dead) return;
+    const attacker = party.members.find(m => m.id === charId);
+    if (!attacker || attacker.dead) return;
 
-        const st = calcStats(attacker);
-        
-        const shadowSet = getSetBonus(attacker.equip, 'Тёмный');
-        if (shadowSet.bonus > 0) attacker.shadowBuff = true;
+    const st = calcStats(attacker);
+    
+    const shadowSet = getSetBonus(attacker.equip, 'Тёмный');
+    if (shadowSet.bonus > 0) attacker.shadowBuff = true;
 
-        const classData = CLASSES[attacker.cls];
-        const sk = classData.skills.find(s => s.id === data.skillId);
-        if (!sk) return;
-        
-        // ⚡ ЛЕЧЕНИЕ (ХИЛКА)
-        if (sk.heal) {
-            const healAmount = Math.floor(st.hpMax * sk.heal);
-            attacker.hp = Math.min(st.hpMax, attacker.hp + healAmount);
-            broadcastToParty(party, 'party_updated', party);
-            broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил себя на ${healAmount} HP!` });
-            return;
-        }
+    const classData = CLASSES[attacker.cls];
+    const sk = classData.skills.find(s => s.id === data.skillId);
+    
+    if (sk && sk.heal) {
+        const healAmount = Math.floor(st.hpMax * sk.heal);
+        attacker.hp = Math.min(st.hpMax, attacker.hp + healAmount);
+        broadcastToParty(party, 'party_updated', party);
+        broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил себя на ${healAmount} HP!` });
+        return;
+    }
 
-        let enemy = party.enemies.find(e => e.id === data.targetId && e.hp > 0);
-        if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
-        if (!enemy) return;
+    let enemy = party.enemies.find(e => e.id === data.targetId && e.hp > 0);
+    if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
+    if (!enemy) return;
 
-        let mult = sk.mult || 1.0;
-        let hits = sk.hits || 1;
-        
-        let baseDmg = st.atk * mult * hits;
-        let finalDmg = Math.max(1, Math.round(baseDmg - enemy.def));
+    let mult = sk ? (sk.mult || 1.0) : 1.0;
+    let hits = sk && sk.hits ? sk.hits : 1;
+    
+    let baseDmg = st.atk * mult * hits;
+    let finalDmg = Math.max(1, Math.round(baseDmg - enemy.def));
 
-        enemy.hp = Math.max(0, enemy.hp - finalDmg);
+    enemy.hp = Math.max(0, enemy.hp - finalDmg);
 
         if (enemy.hp === 0 && enemy.count > 1) {
             enemy.count--;
@@ -852,15 +848,10 @@ io.on('connection', (socket) => {
         }
     });
 
-    // ⚡ ИСПРАВЛЕННЫЙ ВЫХОД ИЗ ГРУППЫ / БОЯ
     socket.on('leave_party', (partyId) => {
         const party = parties[partyId];
-        if (!party) { 
-            socket.emit('left_success'); 
-            return; 
-        }
+        if (!party) { socket.emit('left_success'); return; }
         
-        // Удаляем игрока из списка
         party.members = party.members.filter(m => m.id !== socket.data.charId);
         socket.leave(partyId);
         
@@ -871,7 +862,6 @@ io.on('connection', (socket) => {
             if (party.lootTimer) clearTimeout(party.lootTimer);
             if (supabase) supabase.from('active_parties').delete().eq('id', partyId).then(); 
         } else {
-            // Если ушел лидер, передаем лидерство следующему
             if (party.leaderId === socket.data.charId) { 
                 party.leaderId = party.members[0].id; 
                 party.leaderName = party.members[0].name; 
@@ -879,8 +869,6 @@ io.on('connection', (socket) => {
             broadcastToParty(party, 'party_updated', party);
             if (supabase) supabase.from('active_parties').upsert({ id: partyId, data: party }).then();
         }
-        
-        // Отправляем успех тому, кто вышел (чтобы клиент вернулся в хаб)
         socket.emit('left_success');
     });
 
@@ -908,7 +896,6 @@ io.on('connection', (socket) => {
             }
         }
     });
-});
 
 // ================= ЛОГИКА БОЯ =================
 
@@ -1224,6 +1211,5 @@ function broadcastToParty(party, event, data) {
         io.to(party.id).emit(event, data);
     }
 }
-
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log(`Сервер запущен на порту ${PORT}`));

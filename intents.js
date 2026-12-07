@@ -104,10 +104,10 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (S.hp > st.hpMax) S.hp = st.hpMax;
     if (S.mp > st.mpMax) S.mp = st.mpMax;
 
-    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
+    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ (упрощенная, без вызова isDone)
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
-        if (step && step.id === 'stats' && step.isDone(S)) {
+        if (step && step.id === 'stats') {
             S.tutorial.ready = true;
         }
     }
@@ -167,7 +167,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
-        if (step && step.id === 'equip' && step.isDone(S)) {
+        if (step && step.id === 'equip') {
             S.tutorial.ready = true;
         }
     }
@@ -345,7 +345,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
-        if (step && step.id === 'skill' && step.isDone(S)) {
+        if (step && step.id === 'skill') {
             S.tutorial.ready = true;
         }
     }

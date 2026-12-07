@@ -432,30 +432,56 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('player_state', publicState(S));
     socket.emit('toast', `📜 Цепочка «${chain.name}» начата!`);
   });
-// --- НАГРАДА ЗА ОБУЧЕНИЕ ---
-socket.on('intent:claim_tutorial_reward', async () => {
-  const charId = socket.data.charId;
-  const S = players[charId];
-  if (!S || !S.tutorial || !S.tutorial.ready) return;
 
-  const step = TUTORIAL_STEPS[S.tutorial.step];
-  if (!step) return;
+  // --- ОБУЧЕНИЕ ---
+  socket.on('intent:accept_tutorial', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S || !S.tutorial) return;
 
-  const r = step.reward || {};
-  if (r.silver) { S.silver += r.silver; S.totalGold = (S.totalGold || 0) + r.silver; }
-  if (r.skull) { S.materials.skull = (S.materials.skull || 0) + r.skull; }
-  if (r.potion_hp) { S.pot.hp = (S.pot.hp || 0) + r.potion_hp; }
-  // Опыт пока не трогаем, чтобы не усложнять.
+    S.tutorial.status = 'active';
+    S.tutorial.step = 0;
+    S.tutorial.ready = false;
 
-  S.tutorial.step++;
-  S.tutorial.ready = false;
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S));
+    socket.emit('toast', '🎓 Обучение началось!');
+  });
 
-  if (S.tutorial.step >= TUTORIAL_STEPS.length) {
-      S.tutorial.status = 'complete';
-  }
+  socket.on('intent:decline_tutorial', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S || !S.tutorial) return;
 
-  await savePlayer(S);
-  socket.emit('player_state', publicState(S));
-  socket.emit('toast', '🎁 Награда получена!');
-});
+    S.tutorial.status = 'declined';
+
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S));
+    socket.emit('toast', 'Обучение пропущено.');
+  });
+
+  socket.on('intent:claim_tutorial_reward', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S || !S.tutorial || !S.tutorial.ready) return;
+
+    const step = TUTORIAL_STEPS[S.tutorial.step];
+    if (!step) return;
+    
+    const r = step.reward || {};
+    if (r.silver) { S.silver += r.silver; S.totalGold = (S.totalGold || 0) + r.silver; }
+    if (r.skull) { S.materials.skull = (S.materials.skull || 0) + r.skull; }
+    if (r.potion_hp) { S.pot.hp = (S.pot.hp || 0) + r.potion_hp; }
+
+    S.tutorial.step++;
+    S.tutorial.ready = false;
+
+    if (S.tutorial.step >= TUTORIAL_STEPS.length) {
+        S.tutorial.status = 'complete';
+    }
+
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S));
+    socket.emit('toast', '🎁 Награда получена!');
+  });
 };

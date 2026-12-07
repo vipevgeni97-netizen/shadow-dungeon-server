@@ -24,17 +24,27 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
   });
 
+  // ⚡ ИСПРАВЛЕННЫЙ ЗАПРОС СОСТОЯНИЯ (БЕРЕТ ИЗ БАЗЫ)
   socket.on('intent:request_state', async () => {
     const charId = socket.data.charId;
     if (!charId) return socket.emit('error_msg', 'no_char_id');
-    let S = players[charId];
     
-    if (!S && supabase) {
-      const { data } = await supabase.from('players').select('*').eq('char_id', charId).single();
-      if (data && data.data) { S = data.data; players[charId] = S; }
+    let S = null;
+    
+    // Принудительно берем из базы данных
+    if (supabase) {
+      const { data, error } = await supabase.from('players').select('*').eq('char_id', charId).single();
+      if (!error && data && data.data) { 
+          S = data.data; 
+          players[charId] = S; // Обновляем память
+      }
     }
     
+    // Если в базе нет, берем из памяти (например, если персонаж только что создан)
+    if (!S) S = players[charId];
+    
     if (!S) return socket.emit('no_player');
+    
     socket.emit('player_state', publicState(S));
   });
 
@@ -44,7 +54,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     const S = players[charId];
     if (!S || S.points <= 0) return;
 
-    const stat = data.stat; // 'atk', 'def', 'hp', 'mp', 'crit'
+    const stat = data.stat;
     if (!['atk', 'def', 'hp', 'mp', 'crit'].includes(stat)) return;
 
     S.points--;
@@ -92,32 +102,24 @@ module.exports = function registerIntents(io, socket, ctx) {
       return socket.emit('toast', '❌ Нужен ' + it.reqLvl + ' уровень!');
     }
 
-    // ⚡ Принудительно определяем слот для клиента
     let targetSlot = it.slot;
     if (it.slot === 'shield') targetSlot = 'armor';
     if (it.slot === 'weapon' || it.type === 'weapon') targetSlot = 'weapon';
     if (it.slot === 'amulet' || it.type === 'amulet') targetSlot = 'amulet';
 
-    // Снимаем старый предмет (если есть)
     if (S.equip[targetSlot]) {
       S.inv.push(S.equip[targetSlot]);
     }
 
-    // Надеваем новый
     S.equip[targetSlot] = it;
     S.inv.splice(data.index, 1);
 
     // ⚡ ПРИНУДИТЕЛЬНО СОХРАНЯЕМ В БАЗУ
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
-        if (error) {
-            console.error('❌ ОШИБКА БАЗЫ ПРИ НАДЕВАНИИ:', error.message, error.details, error.hint);
-            socket.emit('toast', '❌ Ошибка базы данных!');
-            return;
-        }
+        if (error) console.error('❌ ОШИБКА БАЗЫ ПРИ НАДЕВАНИИ:', error.message);
     }
     
-    // Отправляем клиенту
     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === charId);
     if (s) s.emit('player_state', publicState(S));
     
@@ -130,8 +132,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (!S) return;
 
     let actualSlot = data.slot;
-    
-    // ⚡ Если в указанном слоте пусто, ищем ЛЮБОЙ непустой слот
     if (!S.equip[actualSlot]) {
         for (let slot in S.equip) {
             if (S.equip[slot]) {

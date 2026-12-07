@@ -103,17 +103,26 @@ function genItem(tier, rarity, isBoss, adjName, typeName) {
     const adj = ADJ_DATA.find(a => a.n === adjName) || ADJ_DATA[0];
     
     const statMult = rarData.mult * (1 + (adj.bonus * 0.1));
+    
+    // Считаем характеристики
+    const atk = Math.floor(b.atk * statMult);
+    const def = Math.floor(b.def * statMult);
+    const hp = Math.floor(b.hp * statMult * 10);
+    const luck = Math.floor(b.luck * statMult);
+
     return {
         name: `${adj.n} ${type.n} +${tier}`,
         icon: type.icon,
         type: type.base,
+        slot: type.base, // ⚡ Добавили слот (weapon, shield, amulet)
         rar: rarity,
         adj: adj.n,
         tier: tier,
-        atk: Math.floor(b.atk * statMult),
-        def: Math.floor(b.def * statMult),
-        hp: Math.floor(b.hp * statMult * 10),
-        luck: Math.floor(b.luck * statMult)
+        atk: atk,
+        def: def,
+        hp: hp,
+        luck: luck,
+        price: Math.floor((atk + def + hp + luck * 3) * (1 + tier * 0.1)) + 10 // ⚡ ДОБАВИЛИ ЦЕНУ
     };
 }
 

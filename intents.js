@@ -49,7 +49,7 @@ const MONSTER_DROPS = [
 module.exports = function registerIntents(io, socket, ctx) {
   const { players, savePlayer, supabase, parties, battles } = ctx; 
 
-  // --- (Стандартные обработчики создания, продажи, экипировки и т.д. оставлены без изменений) ---
+  // --- СОЗДАНИЕ И ЗАГРУЗКА ---
   socket.on('intent:create_player', async (data) => {
     try {
       const charId = socket.data.charId;
@@ -76,6 +76,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('player_state', publicState(S));
   });
 
+  // --- ХАРАКТЕРИСТИКИ ---
   socket.on('intent:alloc', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
     if (!S || S.points <= 0) return;
@@ -92,6 +93,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('player_state', publicState(S));
   });
 
+  // --- ОТДЫХ В ЛАГЕРЕ ---
   socket.on('intent:camp_rest', async () => {
     const charId = socket.data.charId; const S = players[charId];
     if (!S) return;
@@ -103,6 +105,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🔥 Здоровье и мана восстановлены!');
   });
 
+  // --- ЭКИПИРОВКА ---
   socket.on('intent:equip_item', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
     if (!S || !S.inv || !S.inv[data.index]) return socket.emit('toast', '❌ Ошибка: предмет не найден!');
@@ -132,6 +135,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', 'Предмет снят.');
   });
 
+  // --- ПРОДАЖА И РАЗБОР ---
   socket.on('intent:sell_item', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
     if (!S || !S.inv[data.index]) return;
@@ -155,6 +159,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', `🔨 Разобрано: +${scrap} лома, +${dust} пыли.`);
   });
 
+  // --- РАСШИРЕНИЕ ИНВЕНТАРЯ ---
   socket.on('intent:expand_inv', async () => {
     const charId = socket.data.charId; const S = players[charId];
     if (!S) return;
@@ -164,12 +169,14 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🎒 Инвентарь расширен до ' + S.invMax + ' слотов!');
   });
 
+  // --- УДАЛЕНИЕ ПЕРСОНАЖА ---
   socket.on('intent:delete_player', async () => {
     const charId = socket.data.charId; if (!charId) return;
     delete players[charId]; if (supabase) { try { await supabase.from('players').delete().eq('char_id', charId); } catch(e) {} }
     socket.emit('player_deleted');
   });
 
+  // --- ПРОКАЧКА УМЕНИЙ ---
   socket.on('intent:upgrade_skill', async (data) => {
     const charId = socket.data.charId; const S = players[charId]; if (!S) return;
     const skId = data.skillId; const classData = CLASSES[S.cls]; if (!classData) return;
@@ -186,6 +193,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', `✅ Умение ${sk.name} улучшено до ур. ${currentLv + 1}!`);
   });
 
+  // --- КВЕСТЫ ---
   socket.on('intent:take_quest', async (data) => {
     const charId = socket.data.charId; const S = players[charId]; if (!S) return;
     const qi = data.index; const q = S.qBoard[qi]; if (!q) return;
@@ -217,6 +225,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', `📜 Цепочка «${chain.name}» начата!`);
   });
 
+  // --- ОБУЧЕНИЕ ---
   socket.on('intent:accept_tutorial', async () => {
     const charId = socket.data.charId; const S = players[charId]; if (!S || !S.tutorial) return;
     S.tutorial.status = 'active'; S.tutorial.step = 0; S.tutorial.ready = false;
@@ -260,6 +269,7 @@ module.exports = function registerIntents(io, socket, ctx) {
 
   // ================= РАЗЛОМ =================
   const activeRifts = {}; 
+  
   function genRiftMob(n) {
       const steps = Math.floor((n - 1) / 3); const power = 1 + steps * 0.02; const base = 1 + (n - 1) * 0.12;
       const hpMax = Math.floor(40 * base * power * 5); const atk = Math.floor(8 * base * power * 2);
@@ -270,65 +280,56 @@ module.exports = function registerIntents(io, socket, ctx) {
   }
 
   // ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ
-  // ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ
-async function handleRiftMobDeath(charId, rift) {
-    const S = players[charId]; if (!S) return;
-    
-    // 1. Награды и статистика
-    rift.killed++; 
-    S.riftTotalKills = (S.riftTotalKills || 0) + 1; 
-    S.riftBest = Math.max(S.riftBest || 0, rift.killed);
-    
-    const xp = rift.mob.xp; 
-    S.silver += Math.floor(xp / 2); 
-    S.totalGold = (S.totalGold || 0) + Math.floor(xp / 2);
-    
-    // 2. Дроп предметов (Рог, Крыло, Глаз) — ТЕПЕРЬ ПАДАЕТ 100% С КАЖДОГО МОБА
-    let dropMsg = '';
-    if (S.inv.length < S.invMax) {
-        const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
-        const newItem = { ...template, id: Date.now() + Math.random(), tier: 0, count: 1 };
-        S.inv.push(newItem); 
-        dropMsg = ` 🎁 Выпал предмет: ${newItem.name}!`;
-    } else {
-        dropMsg = ` ❌ Рюкзак полон! Предмет не выпал.`;
-    }
+  async function handleRiftMobDeath(charId, rift) {
+      const S = players[charId]; if (!S) return;
+      
+      // 1. Награды и статистика
+      rift.killed++; 
+      S.riftTotalKills = (S.riftTotalKills || 0) + 1; 
+      S.riftBest = Math.max(S.riftBest || 0, rift.killed);
+      
+      const xp = rift.mob.xp; 
+      S.silver += Math.floor(xp / 2); 
+      S.totalGold = (S.totalGold || 0) + Math.floor(xp / 2);
+      
+      // 2. Дроп предметов (Рог, Крыло, Глаз) — 100% с каждого моба
+      let dropMsg = '';
+      if (S.inv.length < S.invMax) {
+          const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
+          const newItem = { ...template, id: Date.now() + Math.random(), tier: 0, count: 1 };
+          S.inv.push(newItem); 
+          dropMsg = ` 🎁 Выпал предмет: ${newItem.name}!`;
+      } else {
+          dropMsg = ` ❌ Рюкзак полон! Предмет не выпал.`;
+      }
 
-    // 3. ⚡ ЗАСЧИТЫВАЕМ КВЕСТЫ
-    let questDoneMsg = '';
-    for (let i = S.quests.length - 1; i >= 0; i--) {
-        const q = S.quests[i];
-        if (q.progress < q.need) {
-            q.progress++;
-            if (q.progress >= q.need) {
-                S.silver += q.gold; S.totalGold += q.gold;
-                S.xp += q.xp; 
-                questDoneMsg += ` ✅ Квест "${q.title}" выполнен!`;
-                S.quests.splice(i, 1);
-            }
-        }
-    }
+      // 3. ⚡ ЗАСЧИТЫВАЕМ КВЕСТЫ
+      let questDoneMsg = '';
+      for (let i = S.quests.length - 1; i >= 0; i--) {
+          const q = S.quests[i];
+          if (q.progress < q.need) {
+              q.progress++;
+              if (q.progress >= q.need) {
+                  S.silver += q.gold; S.totalGold += q.gold;
+                  S.xp += q.xp; 
+                  questDoneMsg += ` ✅ Квест "${q.title}" выполнен!`;
+                  S.quests.splice(i, 1);
+              }
+          }
+      }
 
-    // 4. ⚡ ПРОВЕРКА ОБУЧЕНИЯ (Шаг 5)
-    if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
-        const step = TUTORIAL_STEPS[S.tutorial.step];
-        if (step && step.id === 'rift') {
-            S.tutorial.ready = true;
-        }
-    }
+      // 4. ⚡ ПРОВЕРКА ОБУЧЕНИЯ (Шаг 5)
+      if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+          const step = TUTORIAL_STEPS[S.tutorial.step];
+          if (step && step.id === 'rift') {
+              S.tutorial.ready = true;
+          }
+      }
 
-    // 5. Сохраняем и отправляем данные клиенту
-    await savePlayer(S);
-    socket.emit('rift_mob_dead', { xp, dropMsg, mobName: rift.mob.name, killed: rift.killed, silver: Math.floor(xp/2), questDoneMsg });
-    socket.emit('player_state', publicState(S)); 
-    
-    // 6. Спавним следующего моба
-    rift.num++; 
-    rift.mob = genRiftMob(rift.num); 
-    rift.nextSpawn = Date.now() + 20000;
-    
-    socket.emit('rift_state', { mob: rift.mob, killed: rift.killed, num: rift.num, nextAttack: rift.nextAttack, nextSpawn: rift.nextSpawn, playerHp: S.hp, playerMp: S.mp });
-}
+      // 5. Сохраняем и отправляем данные клиенту
+      await savePlayer(S);
+      socket.emit('rift_mob_dead', { xp, dropMsg, mobName: rift.mob.name, killed: rift.killed, silver: Math.floor(xp/2), questDoneMsg });
+      socket.emit('player_state', publicState(S)); 
       
       // 6. Спавним следующего моба
       rift.num++; 

@@ -40,16 +40,20 @@ async function savePlayer(S) {
     // Синхронизируем память
     players[S.charId] = S;
     
-    // Сохраняем в Supabase
+    // Сохраняем в Supabase и ЖДЕМ ответа
     if (supabase) {
         try { 
             const { error } = await supabase.from('players').upsert({ 
                 char_id: S.charId, 
                 data: S 
             }); 
-            if (error) console.error('❌ Ошибка БД:', error.message);
+            if (error) {
+                console.error('❌ ОШИБКА БАЗЫ ДАННЫХ:', error.message);
+            } else {
+                console.log('✅ Данные сохранены в базу для:', S.charId);
+            }
         } catch(e) { 
-            console.error('❌ Критическая ошибка сохранения:', e.message); 
+            console.error('❌ КРИТИЧЕСКАЯ ОШИБКА:', e.message); 
         }
     }
     

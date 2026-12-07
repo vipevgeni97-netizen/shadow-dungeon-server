@@ -93,8 +93,11 @@ function genItem(tier, forceRar, starter, adjName, forceType) {
     let type;
     
     if (starter) { 
-        const clsMap = { warrior: 'Кинжал', archer: 'Лук', mage: 'Посох', priest: 'Булава' };
-        type = ITEM_TYPES.find(t => t.slot === 'weapon' && t.n === clsMap[S.cls]) || ITEM_TYPES[0];
+    // Если класс не передан, даем кинжал по умолчанию
+    const playerClass = (typeof S !== 'undefined' && S) ? S.cls : 'warrior'; 
+    const clsMap = { warrior: 'Кинжал', archer: 'Лук', mage: 'Посох', priest: 'Булава' };
+    const targetName = clsMap[playerClass] || 'Кинжал';
+    type = ITEM_TYPES.find(t => t.slot === 'weapon' && t.n === targetName) || ITEM_TYPES[0];
     } else if (forceType) { 
         type = ITEM_TYPES.find(t => t.en === forceType) || ITEM_TYPES[0];
     } else { 

@@ -85,7 +85,8 @@ const AMULET_BASE = { common:{atk:7,def:5,hp:5,luck:5}, improved:{atk:9,def:7,hp
 function ceil(n){ return Math.ceil(n - 1e-9); }
 function tierMult(tier){ return 1 + tier * 0.10; }
 
-function genItem(tier, forceRar, starter, adjName, forceType) {
+// ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ (принимает класс игрока)
+function genItem(tier, forceRar, starter, adjName, forceType, playerClass) {
     tier = Math.max(0, Math.min(6, tier || 0));
     const rk = forceRar || 'common';
     const rarObj = RARITY.find(x => x.k === rk) || RARITY.find(x => x.k === 'common');
@@ -93,11 +94,10 @@ function genItem(tier, forceRar, starter, adjName, forceType) {
     let type;
     
     if (starter) { 
-    // Если класс не передан, даем кинжал по умолчанию
-    const playerClass = (typeof S !== 'undefined' && S) ? S.cls : 'warrior'; 
-    const clsMap = { warrior: 'Кинжал', archer: 'Лук', mage: 'Посох', priest: 'Булава' };
-    const targetName = clsMap[playerClass] || 'Кинжал';
-    type = ITEM_TYPES.find(t => t.slot === 'weapon' && t.n === targetName) || ITEM_TYPES[0];
+        const cls = playerClass || 'warrior';
+        const clsMap = { warrior: 'Кинжал', archer: 'Лук', mage: 'Посох', priest: 'Булава' };
+        const targetName = clsMap[cls] || 'Кинжал';
+        type = ITEM_TYPES.find(t => t.slot === 'weapon' && t.n === targetName) || ITEM_TYPES[0];
     } else if (forceType) { 
         type = ITEM_TYPES.find(t => t.en === forceType) || ITEM_TYPES[0];
     } else { 

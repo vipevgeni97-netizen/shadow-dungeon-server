@@ -47,7 +47,7 @@ const MONSTER_DROPS = [
 ];
 
 module.exports = function registerIntents(io, socket, ctx) {
-  const { players, savePlayer, supabase, parties, battles } = ctx; // ⚡ Добавили parties и battles для групповых боев
+  const { players, savePlayer, supabase, parties, battles } = ctx; 
 
   // --- (Стандартные обработчики создания, продажи, экипировки и т.д. оставлены без изменений) ---
   socket.on('intent:create_player', async (data) => {
@@ -269,18 +269,62 @@ module.exports = function registerIntents(io, socket, ctx) {
       return { id: 'rift_' + Date.now(), name: `${m.n} #${n}`, icon: m.i, dead: false, hp: hpMax, hpMax: hpMax, atk, def, xp, rift: true, riftNum: n, power: Math.round(power * 100) };
   }
 
-  function handleRiftMobDeath(charId, rift) {
+  // ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ
+  async function handleRiftMobDeath(charId, rift) {
       const S = players[charId]; if (!S) return;
-      rift.killed++; S.riftTotalKills = (S.riftTotalKills || 0) + 1; S.riftBest = Math.max(S.riftBest || 0, rift.killed);
-      const xp = rift.mob.xp; S.silver += Math.floor(xp / 2); S.totalGold = (S.totalGold || 0) + Math.floor(xp / 2);
+      
+      // 1. Награды и статистика
+      rift.killed++; 
+      S.riftTotalKills = (S.riftTotalKills || 0) + 1; 
+      S.riftBest = Math.max(S.riftBest || 0, rift.killed);
+      
+      const xp = rift.mob.xp; 
+      S.silver += Math.floor(xp / 2); 
+      S.totalGold = (S.totalGold || 0) + Math.floor(xp / 2);
+      
+      // 2. Дроп предметов (Рог, Крыло, Глаз)
       let dropMsg = '';
       if (Math.random() < 0.10) {
           const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
           const newItem = { ...template, id: Date.now() + Math.random(), tier: 0, count: 1 };
-          S.inv.push(newItem); dropMsg = ` 🎁 Выпал предмет: ${newItem.name}!`;
+          S.inv.push(newItem); 
+          dropMsg = ` 🎁 Выпал предмет: ${newItem.name}!`;
       }
-      socket.emit('rift_mob_dead', { xp, dropMsg, mobName: rift.mob.name, killed: rift.killed, silver: Math.floor(xp/2) });
-      rift.num++; rift.mob = genRiftMob(rift.num); rift.nextSpawn = Date.now() + 20000;
+
+      // 3. ⚡ ЗАСЧИТЫВАЕМ КВЕСТЫ (если убит монстр, похожий на цель квеста, или просто любой моб в разломе)
+      let questDoneMsg = '';
+      for (let i = S.quests.length - 1; i >= 0; i--) {
+          const q = S.quests[i];
+          if (q.progress < q.need) {
+              // Считаем любого моба в разломе подходящим для квеста (или проверяем по имени)
+              q.progress++;
+              if (q.progress >= q.need) {
+                  S.silver += q.gold; S.totalGold += q.gold;
+                  S.xp += q.xp; // Начисляем опыт
+                  questDoneMsg += ` ✅ Квест "${q.title}" выполнен!`;
+                  S.quests.splice(i, 1);
+              }
+          }
+      }
+
+      // 4. ⚡ ПРОВЕРКА ОБУЧЕНИЯ (Шаг 5: Убейте монстра в разломе)
+      if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+          const step = TUTORIAL_STEPS[S.tutorial.step];
+          if (step && step.id === 'rift') {
+              S.tutorial.ready = true;
+          }
+      }
+
+      // 5. Сохраняем и отправляем данные клиенту
+      await savePlayer(S);
+      socket.emit('rift_mob_dead', { xp, dropMsg, mobName: rift.mob.name, killed: rift.killed, silver: Math.floor(xp/2), questDoneMsg });
+      socket.emit('player_state', publicState(S)); // Обновляем весь стейт
+      
+      // 6. Спавним следующего моба
+      rift.num++; 
+      rift.mob = genRiftMob(rift.num); 
+      rift.nextSpawn = Date.now() + 20000;
+      
       socket.emit('rift_state', { mob: rift.mob, killed: rift.killed, num: rift.num, nextAttack: rift.nextAttack, nextSpawn: rift.nextSpawn, playerHp: S.hp, playerMp: S.mp });
   }
 
@@ -322,7 +366,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - mob.def * 0.6));
       const isCrit = Math.random() < st.crit; if (isCrit) dmg = Math.round(dmg * 1.7);
       mob.hp = Math.max(0, mob.hp - dmg); socket.emit('rift_monster_hit', { dmg, isCrit, mobName: mob.name, mobHp: mob.hp, attacker: S.name });
-      if (mob.hp <= 0) { mob.dead = true; handleRiftMobDeath(charId, rift); await savePlayer(S); }
+      if (mob.hp <= 0) { mob.dead = true; await handleRiftMobDeath(charId, rift); await savePlayer(S); }
   });
 
   socket.on('intent:leave_rift', async () => {
@@ -335,7 +379,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       }
   });
 
-  // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ (ПОЛНАЯ ЛОГИКА НА СЕРВЕРЕ) =================
+  // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ =================
   socket.on('intent:use_skill', async (data) => {
       const charId = socket.data.charId;
       const S = players[charId];
@@ -347,7 +391,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       const lv = S.skillLv[sk.id] || 1;
       if (lv < 1) return socket.emit('toast', 'Умение не открыто!');
       
-      // ⚡ ПРОВЕРКА КУЛДАУНА
       if (!S.skillCooldowns) S.skillCooldowns = {};
       if (S.skillCooldowns[sk.id] > Date.now()) {
           const left = Math.ceil((S.skillCooldowns[sk.id] - Date.now()) / 1000);
@@ -356,7 +399,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       
       if (S.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
       
-      // ⚡ ТРАТИМ МАНУ И СТАВИМ КУЛДАУН
       S.mp -= sk.cost;
       if (sk.type === 'buff') { S.skillCooldowns[sk.id] = Date.now() + 80000; } 
       else if (sk.cd) { S.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000); }
@@ -365,19 +407,16 @@ module.exports = function registerIntents(io, socket, ctx) {
       const mult = (sk.mult || 1) * (1 + 0.15 * (lv - 1));
       const healPct = (sk.heal || 0) * (1 + 0.2 * (lv - 1));
 
-      // ⚡ ЛОГИКА ПРИМЕНЕНИЯ
-      // 1. ЛЕЧЕНИЕ (Себя или Союзника)
       if (sk.heal) {
           let targetName = "себя";
           let healed = 0;
-          // Если в группе (в подземелье) и передан allyId
           if (data.partyId && data.targetAllyId && battles[data.partyId]) {
               const ally = battles[data.partyId].partyMembers.find(m => m.id === data.targetAllyId);
               if (ally) {
                   healed = Math.min(ally.maxHp - ally.hp, Math.floor(ally.maxHp * healPct));
                   ally.hp += healed;
                   targetName = ally.name;
-                  socket.to(data.partyId).emit('player_hit', { targetId: ally.id, newHp: ally.hp, dmg: -healed, attackerName: S.name + ' (Хил)' }); // Уведомляем группу
+                  socket.to(data.partyId).emit('player_hit', { targetId: ally.id, newHp: ally.hp, dmg: -healed, attackerName: S.name + ' (Хил)' });
               }
           } else {
               healed = Math.min(st.hpMax - S.hp, Math.floor(st.hpMax * healPct));
@@ -385,7 +424,6 @@ module.exports = function registerIntents(io, socket, ctx) {
           }
           socket.emit('toast', `💚 Вы исцелили ${targetName} на ${healed} HP!`);
       }
-      // 2. БАФФЫ
       else if (sk.type === 'buff') {
           if (!S.buffs) S.buffs = {};
           const buffValues = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
@@ -394,13 +432,11 @@ module.exports = function registerIntents(io, socket, ctx) {
           S.buffs[sk.buff + 'Time'] = Date.now() + (10 + lv * 5) * 1000;
           socket.emit('toast', `✨ Вы применили ${sk.name}! (Группа усилена)`);
       }
-      // 3. МАССОВЫЙ ХИЛ
       else if (sk.type === 'massheal') {
           const healed = Math.floor(st.hpMax * healPct);
           S.hp = Math.min(st.hpMax, S.hp + healed);
           socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
       }
-      // 4. АТАКА (Разлом или Группа)
       else {
           let target = null;
           let isRift = false;
@@ -417,19 +453,20 @@ module.exports = function registerIntents(io, socket, ctx) {
           }
 
           if (target) {
-              // Если это АоЕ
               if (sk.aoe) {
                   let targets = isRift ? [activeRifts[charId].mob] : battles[data.partyId].foes.filter(f => f.hp > 0);
                   targets.forEach(t => {
                       let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - t.def * 0.6));
                       t.hp = Math.max(0, t.hp - dmg);
-                      // Логика урона (отправка клиенту)
                       if (isRift) socket.emit('rift_monster_hit', { dmg, mobName: t.name, mobHp: t.hp, attacker: S.name });
                       else io.to(data.partyId).emit('enemy_hit', { enemyId: t.id, newHp: t.hp, dmg, attackerName: S.name, isDead: t.hp <= 0 });
                   });
                   socket.emit('toast', `💫 ${sk.name} наносит урон всем врагам!`);
+                  if (isRift && activeRifts[charId].mob.hp <= 0) {
+                     activeRifts[charId].mob.dead = true;
+                     await handleRiftMobDeath(charId, activeRifts[charId]);
+                  }
               } else {
-                  // Одиночный урон
                   let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
                   const crit = Math.random() < st.crit;
                   if (crit) dmg = Math.round(dmg * 1.7);
@@ -437,7 +474,7 @@ module.exports = function registerIntents(io, socket, ctx) {
 
                   if (isRift) {
                       socket.emit('rift_monster_hit', { dmg, isCrit: crit, mobName: target.name, mobHp: target.hp, attacker: S.name });
-                      if (target.hp <= 0) { target.dead = true; handleRiftMobDeath(charId, activeRifts[charId]); }
+                      if (target.hp <= 0) { target.dead = true; await handleRiftMobDeath(charId, activeRifts[charId]); }
                   } else {
                       io.to(data.partyId).emit('enemy_hit', { enemyId: target.id, newHp: target.hp, dmg, isCrit: crit, attackerName: S.name, isDead: target.hp <= 0 });
                   }

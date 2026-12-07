@@ -24,6 +24,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
   });
 
+  // ⚡ ИСПРАВЛЕННЫЙ ЗАПРОС СОСТОЯНИЯ (БЕРЕТ ИЗ БАЗЫ И ОБНОВЛЯЕТ ПАМЯТЬ)
   socket.on('intent:request_state', async () => {
     const charId = socket.data.charId;
     if (!charId) return socket.emit('error_msg', 'no_char_id');
@@ -34,7 +35,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       const { data, error } = await supabase.from('players').select('*').eq('char_id', charId).single();
       if (!error && data && data.data) { 
           S = data.data; 
-          players[charId] = S; 
+          players[charId] = S; // ⚡ Обновляем память свежими данными!
       }
     }
     
@@ -104,24 +105,21 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (it.slot === 'weapon' || it.type === 'weapon') targetSlot = 'weapon';
     if (it.slot === 'amulet' || it.type === 'amulet') targetSlot = 'amulet';
 
-    // ⚡ Создаем объект equip, если его нет
     if (!S.equip) S.equip = { weapon: null, armor: null, amulet: null };
 
-    // ⚡ Принудительно удаляем из рюкзака
-    S.inv.splice(data.index, 1);
-    
-    // ⚡ Принудительно надеваем
-    S.equip[targetSlot] = it;
+    if (S.equip[targetSlot]) {
+      S.inv.push(S.equip[targetSlot]);
+    }
 
-    // ⚡ Принудительно сохраняем в базу
+    S.equip[targetSlot] = it;
+    S.inv.splice(data.index, 1);
+
+    // ⚡ Сохраняем в базу и ждем ответа
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
         if (error) {
             console.error('❌ ОШИБКА БАЗЫ ПРИ НАДЕВАНИИ:', error.message);
-            socket.emit('toast', '❌ Ошибка базы данных!');
-            return;
-        } else {
-            console.log('✅ УСПЕШНО СОХРАНЕНО В БАЗУ:', JSON.stringify(S.equip));
+            return socket.emit('toast', '❌ Ошибка базы данных!');
         }
     }
     
@@ -131,14 +129,17 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('toast', '✅ Предмет надет!');
   });
 
+  // ⚡ ИСПРАВЛЕННОЕ СНЯТИЕ
   socket.on('intent:unequip_item', async (data) => {
     const charId = socket.data.charId;
     const S = players[charId];
-    if (!S || !S.equip) return;
+    if (!S) return;
 
     let actualSlot = data.slot;
-    if (!S.equip[actualSlot]) {
-        for (let slot in S.equip) {
+    
+    // ⚡ Если в указанном слоте пусто, ищем ЛЮБОЙ непустой слот
+    if (!S.equip || !S.equip[actualSlot]) {
+        for (let slot in (S.equip || {})) {
             if (S.equip[slot]) {
                 actualSlot = slot;
                 break;
@@ -146,7 +147,7 @@ module.exports = function registerIntents(io, socket, ctx) {
         }
     }
     
-    if (!S.equip[actualSlot]) {
+    if (!S.equip || !S.equip[actualSlot]) {
         return socket.emit('toast', '❌ Экипировка пуста!');
     }
 
@@ -154,9 +155,13 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.inv.push(it);
     S.equip[actualSlot] = null;
 
+    // ⚡ Сохраняем в базу и ждем ответа
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
-        if (error) console.error('❌ ОШИБКА БАЗЫ ПРИ СНЯТИИ:', error.message);
+        if (error) {
+            console.error('❌ ОШИБКА БАЗЫ ПРИ СНЯТИИ:', error.message);
+            return socket.emit('toast', '❌ Ошибка базы данных!');
+        }
     }
 
     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === charId);

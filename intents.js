@@ -299,4 +299,74 @@ module.exports = function registerIntents(io, socket, ctx) {
     
     socket.emit('toast', `✅ Умение ${sk.name} улучшено до ур. ${currentLv + 1}!`);
   });
+// --- КВЕСТЫ ---
+socket.on('intent:take_quest', async (data) => {
+  const charId = socket.data.charId;
+  const S = players[charId];
+  if (!S) return;
+
+  const qi = data.index;
+  const q = S.qBoard[qi];
+  if (!q) return;
+
+  const activeCount = S.quests.filter(x => !x.chainId).length;
+  if (activeCount >= 3) return socket.emit('toast', '❌ Максимум 3 активных заказа!');
+
+  S.qBoard.splice(qi, 1);
+  S.quests.push(q);
+  
+  // Обновляем доску
+  while (S.qBoard.length < 4) {
+      S.qBoard.push(genQuest(S.lvl));
+  }
+
+  await savePlayer(S);
+  socket.emit('player_state', publicState(S));
+  socket.emit('toast', '📋 Заказ взят!');
+});
+
+socket.on('intent:drop_quest', async (data) => {
+  const charId = socket.data.charId;
+  const S = players[charId];
+  if (!S) return;
+
+  const qi = data.index;
+  const q = S.quests[qi];
+  if (!q) return;
+
+  if (q.chainId) {
+      const ch = S.chains[q.chainId];
+      if (ch) { ch.status = 'available'; ch.step = 0; }
+  }
+  S.quests.splice(qi, 1);
+
+  await savePlayer(S);
+  socket.emit('player_state', publicState(S));
+  socket.emit('toast', '🏳️ Вы отказались. Прогресс сброшен.');
+});
+
+socket.on('intent:start_chain', async (data) => {
+  const charId = socket.data.charId;
+  const S = players[charId];
+  if (!S) return;
+
+  const chainId = data.chainId;
+  const chain = QUEST_CHAINS.find(c => c.id === chainId);
+  if (!chain) return;
+  if (S.lvl < chain.reqLvl) return socket.emit('toast', `❌ Нужен ${chain.reqLvl} уровень!`);
+
+  if (!S.chains) S.chains = {};
+  const ch = S.chains[chainId];
+  if (!ch || ch.status !== 'available') return;
+
+  ch.status = 'active';
+  ch.step = 0;
+  
+  // Добавляем первый квест
+  addChainQuest(S, chain, 0);
+
+  await savePlayer(S);
+  socket.emit('player_state', publicState(S));
+  socket.emit('toast', `📜 Цепочка «${chain.name}» начата!`);
+});
 };

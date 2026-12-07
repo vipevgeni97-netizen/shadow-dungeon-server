@@ -295,7 +295,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       return { id: 'rift_' + Date.now(), name: `${m.n} #${n}`, icon: m.i, dead: false, hp: hpMax, hpMax: hpMax, atk, def, xp, rift: true, riftNum: n, power: Math.round(power * 100) };
   }
 
-  // ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ (УБРАНО ДУБЛИРОВАНИЕ)
+  // ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ (С ВОЗВРАЩЕННЫМ СТАКИВАНИЕМ)
   async function handleRiftMobDeath(charId, rift) {
       const S = players[charId]; if (!S) return;
       
@@ -310,13 +310,21 @@ module.exports = function registerIntents(io, socket, ctx) {
       
       // 2. Дроп предметов (Рог, Крыло, Глаз) — 100% с каждого моба
       let dropMsg = '';
-      if (S.inv.length < S.invMax) {
-          const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
-          const newItem = { ...template, id: Date.now() + Math.random(), tier: 0, count: 1 };
-          S.inv.push(newItem); 
-          dropMsg = ` 🎁 Выпал предмет: ${newItem.name}!`;
+      const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
+      
+      // ⚡ ВОЗВРАЩЕНО: Проверка на стакивание (объединение) предметов
+      const existingItem = S.inv.find(it => it.name === template.name && it.rar === template.rar);
+      if (existingItem) {
+          existingItem.count = (existingItem.count || 1) + 1;
+          dropMsg = ` 🎁 Выпал предмет: ${existingItem.name} (x${existingItem.count})!`;
       } else {
-          dropMsg = ` ❌ Рюкзак полон! Предмет не выпал.`;
+          if (S.inv.length < S.invMax) {
+              const newItem = { ...template, id: Date.now() + Math.random(), tier: 0, count: 1 };
+              S.inv.push(newItem); 
+              dropMsg = ` 🎁 Выпал предмет: ${newItem.name}!`;
+          } else {
+              dropMsg = ` ❌ Рюкзак полон! Предмет не выпал.`;
+          }
       }
 
       // 3. ⚡ ЗАСЧИТЫВАЕМ КВЕСТЫ И ОБУЧЕНИЕ

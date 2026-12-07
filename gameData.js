@@ -104,17 +104,31 @@ function genItem(tier, rarity, isBoss, adjName, typeName) {
     
     const statMult = rarData.mult * (1 + (adj.bonus * 0.1));
     
-    // Считаем характеристики
     const atk = Math.floor(b.atk * statMult);
     const def = Math.floor(b.def * statMult);
     const hp = Math.floor(b.hp * statMult * 10);
     const luck = Math.floor(b.luck * statMult);
 
+    // ⚡ Английские названия для картинок
+    const adjEn = {
+        'Железный': 'iron', 'Стальной': 'steel', 'Серебряный': 'silver',
+        'Рунический': 'runic', 'Тёмный': 'dark', 'Светлый': 'light',
+        'Огненный': 'fire', 'Ледяной': 'ice', 'Грозовой': 'storm',
+        'Древний': 'ancient', 'Кровавый': 'blood', 'Благословенный': 'blessed'
+    }[adj.n] || 'iron';
+
+    const typeEn = {
+        'weapon': 'dagger', 
+        'shield': 'shield', 
+        'amulet': 'amulet'
+    }[type.base] || 'dagger';
+
     return {
         name: `${adj.n} ${type.n} +${tier}`,
         icon: type.icon,
+        img: `${adjEn}_${typeEn}.png`, // ⚡ ДОБАВИЛИ КАРТИНКУ
         type: type.base,
-        slot: type.base, // ⚡ Добавили слот (weapon, shield, amulet)
+        slot: type.base,
         rar: rarity,
         adj: adj.n,
         tier: tier,
@@ -122,7 +136,7 @@ function genItem(tier, rarity, isBoss, adjName, typeName) {
         def: def,
         hp: hp,
         luck: luck,
-        price: Math.floor((atk + def + hp + luck * 3) * (1 + tier * 0.1)) + 10 // ⚡ ДОБАВИЛИ ЦЕНУ
+        price: Math.floor((atk + def + hp + luck * 3) * (1 + tier * 0.1)) + 10
     };
 }
 

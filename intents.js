@@ -84,7 +84,7 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     const it = S.inv[data.index];
     
-    if (it.slot === 'misc' || !['weapon', 'armor', 'amulet'].includes(it.slot)) {
+    if (it.slot === 'misc' || !['weapon', 'armor', 'amulet', 'shield'].includes(it.slot)) {
       return socket.emit('toast', '❌ Этот предмет нельзя надеть!');
     }
 
@@ -96,7 +96,11 @@ module.exports = function registerIntents(io, socket, ctx) {
       S.inv.push(S.equip[it.slot]);
     }
 
-    S.equip[it.slot] = it;
+    const targetSlot = (it.slot === 'shield') ? 'armor' : it.slot;
+if (S.equip[targetSlot]) {
+    S.inv.push(S.equip[targetSlot]);
+}
+S.equip[targetSlot] = it;
     S.inv.splice(data.index, 1);
 
     await savePlayer(S);

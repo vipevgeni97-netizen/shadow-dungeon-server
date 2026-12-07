@@ -611,8 +611,14 @@ io.on('connection', (socket) => {
         party.lootParticipants = [];
         
         party.members.forEach(m => { 
-            const st = calcStats(m);
-            m.hp = st.hpMax; m.dead = false; m.shadowBuff = false; 
+            // ⚡ Если HP сломалось (0 или null), ставим максимум. Если целое — оставляем.
+            if (!m.hp || isNaN(m.hp) || m.hp <= 0) {
+                const st = calcStats(m);
+                m.hp = st.hpMax;
+                m.maxHp = st.hpMax;
+            }
+            m.dead = false; 
+            m.shadowBuff = false; 
         });
 
         spawnWave(party);
@@ -661,13 +667,14 @@ io.on('connection', (socket) => {
         }
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
-        // ⚡ ЧЕТКАЯ ФОРМУЛА УРОНА (Защита вычитается частично, минимум 1)
+        // ⚡ БЕРЕМ СТАТЫ ИЗ БАЗЫ
         const p = players[charId]; 
         let atkValue = p ? calcStats(p).atk : 10; 
         let critValue = p ? calcStats(p).crit : 0.05;
 
+        // ⚡ УРОН = (АТАКА - ЗАЩИТА), НО МИНИМУМ 1
         let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
-        let dmg = Math.max(1, Math.round(baseDmg - (enemy.def * 0.5))); // ⚡ Вычитаем 50% защиты моба
+        let dmg = Math.max(1, Math.round(baseDmg - enemy.def)); // Вычитаем ВСЮ защиту, но не меньше 1
 
         const isCrit = Math.random() < critValue; 
         if (isCrit) dmg = Math.floor(dmg * 1.7);
@@ -732,110 +739,97 @@ io.on('connection', (socket) => {
         checkWaveCleared(party);
     });
 
-    
-socket.on('use_skill', (data) => {
-    let party = null;
-    let charId = socket.data.charId || data.charId;
-    
-    for (const pId in parties) {
-        if (parties[pId].members.some(m => m.id === charId)) { party = parties[pId]; break; }
-    }
-    if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
+    socket.on('use_skill', (data) => {
+        let party = null;
+        let charId = socket.data.charId || data.charId;
+        
+        for (const pId in parties) {
+            if (parties[pId].members.some(m => m.id === charId)) { party = parties[pId]; break; }
+        }
+        if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
 
-    const attacker = party.members.find(m => m.id === charId);
-    if (!attacker || attacker.dead) return;
+        const attacker = party.members.find(m => m.id === charId);
+        if (!attacker || attacker.dead) return;
 
-    const st = calcStats(attacker);
-    const shadowSet = getSetBonus(attacker.equip, 'Тёмный');
-    if (shadowSet.bonus > 0) attacker.shadowBuff = true;
+        const st = calcStats(attacker);
+        const shadowSet = getSetBonus(attacker.equip, 'Тёмный');
+        if (shadowSet.bonus > 0) attacker.shadowBuff = true;
 
-    // ⚡ ЕСЛИ ЭТО ХИЛКА (ЛЕЧЕНИЕ)
-    if (data.heal === true) {
-        attacker.hp = Math.min(st.hpMax, attacker.hp + Math.floor(st.hpMax * 0.4));
-        broadcastToParty(party, 'party_updated', party);
-        return; 
-    }
+        // ⚡ ЕСЛИ ЭТО ХИЛКА (ЛЕЧЕНИЕ)
+        if (data.heal === true) {
+            attacker.hp = Math.min(st.hpMax, attacker.hp + Math.floor(st.hpMax * 0.4));
+            broadcastToParty(party, 'party_updated', party);
+            return; 
+        }
 
-    let enemy = party.enemies.find(e => e.id === data.targetId && e.hp > 0);
-    if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
-    if (!enemy) return;
+        let enemy = party.enemies.find(e => e.id === data.targetId && e.hp > 0);
+        if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
+        if (!enemy) return;
 
-    // ⚡ БЕРЕМ ДАННЫЕ СКИЛЛА ИЗ БАЗЫ (gameData.js)
-    const classData = CLASSES[attacker.cls];
-    const sk = classData.skills.find(s => s.id === data.skillId);
-    
-    let mult = 1.0;
-    let hits = 1;
-    if (sk) {
-        mult = sk.mult || 1.0;
-        hits = sk.hits || 1;
-    }
+        // ⚡ БЕРЕМ МНОЖИТЕЛЬ СКИЛЛА ИЗ БАЗЫ ДАННЫХ
+        const classData = CLASSES[attacker.cls];
+        const sk = classData.skills.find(s => s.id === data.skillId);
+        
+        let mult = 1.0;
+        let hits = 1;
+        if (sk) {
+            mult = sk.mult || 1.0;
+            hits = sk.hits || 1;
+        }
 
-    // ⚡ СЧИТАЕМ УРОН (Атака * Множитель * Количество ударов)
-    let baseDmg = st.atk * mult * hits;
-    
-    // ⚡ ВЫЧИТАЕМ ЗАЩИТУ, НО НЕ МЕНЬШЕ 1
-    let finalDmg = Math.max(1, Math.round(baseDmg - enemy.def));
+        // ⚡ СЧИТАЕМ УРОН (Атака * Множитель * Удары) - Защита, минимум 1
+        let baseDmg = st.atk * mult * hits;
+        let finalDmg = Math.max(1, Math.round(baseDmg - enemy.def));
 
-    enemy.hp = Math.max(0, enemy.hp - finalDmg);
+        enemy.hp = Math.max(0, enemy.hp - finalDmg);
 
-    if (enemy.hp === 0 && enemy.count > 1) {
-        enemy.count--;
-        enemy.hp = enemy.maxHp;
+        if (enemy.hp === 0 && enemy.count > 1) {
+            enemy.count--;
+            enemy.hp = enemy.maxHp;
+            const skillHitData = {
+                enemyId: String(enemy.id),
+                newHp: Number(enemy.hp) || 0,
+                isDead: false,
+                attackerName: `${attacker.name} (Скилл)`,
+                dmg: Number(finalDmg) || 0,
+                isCrit: false,
+                newCount: Number(enemy.count) || 1
+            };
+            broadcastToParty(party, 'enemy_hit', skillHitData);
+            broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
+            return;
+        } else if (enemy.hp === 0 && enemy.count <= 1) {
+            enemy.dead = true;
+            socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
+        }
+
         const skillHitData = {
             enemyId: String(enemy.id),
             newHp: Number(enemy.hp) || 0,
-            isDead: false,
+            isDead: !!enemy.dead,
             attackerName: `${attacker.name} (Скилл)`,
             dmg: Number(finalDmg) || 0,
             isCrit: false,
             newCount: Number(enemy.count) || 1
         };
         broadcastToParty(party, 'enemy_hit', skillHitData);
-        broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
-        return;
-    } else if (enemy.hp === 0 && enemy.count <= 1) {
-        enemy.dead = true;
-        socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
-    }
+        
+        checkBossPhase(party, enemy);
+        checkWaveCleared(party);
+    });
 
-    const skillHitData = {
-        enemyId: String(enemy.id),
-        newHp: Number(enemy.hp) || 0,
-        isDead: !!enemy.dead,
-        attackerName: `${attacker.name} (Скилл)`,
-        dmg: Number(finalDmg) || 0,
-        isCrit: false,
-        newCount: Number(enemy.count) || 1
-    };
-    broadcastToParty(party, 'enemy_hit', skillHitData);
-    
-    checkBossPhase(party, enemy);
-    checkWaveCleared(party);
-});
     socket.on('sync_hp', (data) => {
-    for (const partyId in parties) {
-        const party = parties[partyId];
-        const member = party.members.find(m => m.id === socket.data.charId);
-        if (member) {
-            // ⚡ БЕЗОПАСНОСТЬ: Сервер сам проверяет HP
-            const p = players[socket.data.charId];
-            if (p) {
-                const maxHp = calcStats(p).hpMax; // Сервер знает реальное макс. HP
-                let newHp = Number(data.hp) || 0;
-                
-                // Если клиент прислал больше максимума — режем до максимума
-                if (newHp > maxHp) newHp = maxHp;
-                if (newHp < 0) newHp = 0;
-                
-                member.hp = newHp;
-                member.maxHp = maxHp; // Сервер сам ставит maxHp
+        for (const partyId in parties) {
+            const party = parties[partyId];
+            const member = party.members.find(m => m.id === socket.data.charId);
+            if (member) {
+                const newHp = Number(data.hp);
+                if (!isNaN(newHp) && newHp >= 0) member.hp = newHp;
+                broadcastToParty(party, 'party_updated', party);
+                break;
             }
-            broadcastToParty(party, 'party_updated', party);
-            break;
         }
-    }
-});
+    });
 
     socket.on('join_loot_roll', () => {
         let party = null;
@@ -949,7 +943,6 @@ function spawnWave(party) {
 
         const currentMult = (d.stages && d.stages[party.currentStage]) ? d.stages[party.currentStage].mult : d.mult;
         
-        // ⚡ ПРИНУДИТЕЛЬНЫЕ СТАТЫ ДЛЯ ВСЕХ МОБОВ
         let mobHp = Math.floor((30 + 12 * currentMult) * 10 * diffMult);
         let mobAtk = Math.floor((7 + 2.2 * currentMult) * 2 * diffMult);
         let mobDef = Math.floor(currentMult * 2 * diffMult);
@@ -1038,7 +1031,6 @@ function spawnBoss(party) {
     
     const currentMult = (d.stages && d.stages[party.currentStage]) ? d.stages[party.currentStage].mult : d.mult;
     
-    // ⚡ ПРИНУДИТЕЛЬНЫЕ СТАТЫ ДЛЯ БОССА
     let bossHp = Math.floor((150 + 70 * currentMult) * 2.3 * 10 * diffMult);
     let bossAtk = Math.floor((12 + 5.5 * currentMult) * 1.55 * 2 * diffMult);
     let bossDef = Math.floor((4 + 2.5 * currentMult) * 1.3 * diffMult);
@@ -1169,9 +1161,10 @@ function startEnemyTurnLoop(partyId) {
             if (party.bossTurn % 7 === 0) isMassive = true;
         }
 
-        // ⚡ УРОН МОНСТРА (Без вычитания защиты, чтобы не было 0)
+        // ⚡ УРОН МОНСТРА (Защита вычитается, минимум 1)
+        const targetStats = calcStats(target);
         let baseDmg = enemy.atk * (0.8 + Math.random() * 0.4);
-        let finalDmg = Math.max(1, Math.round(baseDmg));
+        let finalDmg = Math.max(1, Math.round(baseDmg - targetStats.def)); 
         
         if (isMassive) finalDmg = Math.floor(finalDmg * 1.5);
 
@@ -1227,5 +1220,6 @@ function broadcastToParty(party, event, data) {
         io.to(party.id).emit(event, data);
     }
 }
+
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log(`Сервер запущен на порту ${PORT}`));

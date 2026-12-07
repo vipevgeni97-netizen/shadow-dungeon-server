@@ -814,17 +814,28 @@ socket.on('use_skill', (data) => {
     checkWaveCleared(party);
 });
     socket.on('sync_hp', (data) => {
-        for (const partyId in parties) {
-            const party = parties[partyId];
-            const member = party.members.find(m => m.id === socket.data.charId);
-            if (member) {
-                member.hp = data.hp;
-                member.maxHp = data.maxHp || member.maxHp;
-                broadcastToParty(party, 'party_updated', party);
-                break;
+    for (const partyId in parties) {
+        const party = parties[partyId];
+        const member = party.members.find(m => m.id === socket.data.charId);
+        if (member) {
+            // ⚡ БЕЗОПАСНОСТЬ: Сервер сам проверяет HP
+            const p = players[socket.data.charId];
+            if (p) {
+                const maxHp = calcStats(p).hpMax; // Сервер знает реальное макс. HP
+                let newHp = Number(data.hp) || 0;
+                
+                // Если клиент прислал больше максимума — режем до максимума
+                if (newHp > maxHp) newHp = maxHp;
+                if (newHp < 0) newHp = 0;
+                
+                member.hp = newHp;
+                member.maxHp = maxHp; // Сервер сам ставит maxHp
             }
+            broadcastToParty(party, 'party_updated', party);
+            break;
         }
-    });
+    }
+});
 
     socket.on('join_loot_roll', () => {
         let party = null;

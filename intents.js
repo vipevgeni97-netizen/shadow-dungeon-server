@@ -39,6 +39,26 @@ function addChainQuest(S, chain, stepIdx) {
     });
 }
 
+// ⚡ ФУНКЦИЯ ДОБАВЛЕНИЯ ПРЕДМЕТОВ (С УЧЕТОМ СТАКОВ)
+function addItemToServer(S, item) {
+    if (!S.inv) S.inv = [];
+    if (S.inv.length >= S.invMax) return false; // Рюкзак полон
+
+    // Проверяем, стакается ли предмет (misc, но не шкатулки/камни телепорта)
+    if (item.slot === 'misc' && item.name !== 'Шкатулка с сокровищами' && item.name !== 'Камень телепортации') {
+        const existing = S.inv.find(i => i.name === item.name);
+        if (existing) {
+            existing.count = (existing.count || 1) + (item.count || 1);
+            return true;
+        }
+    }
+
+    // Если не стакается или такого нет, добавляем как новый
+    item.count = item.count || 1;
+    S.inv.push(item);
+    return true;
+}
+
 // ⚡ ПРАВИЛЬНЫЙ ДРОП ДЛЯ РАЗЛОМА
 const MONSTER_DROPS = [
   { name: 'Крыло монстра', icon: '🦇', img: 'wing.png', rar: 'rare', slot: 'misc', price: 50, lore: 'Жуткое доказательство победы над тварью из разлома.' },
@@ -292,12 +312,13 @@ module.exports = function registerIntents(io, socket, ctx) {
       S.silver += Math.floor(xp / 2); 
       S.totalGold = (S.totalGold || 0) + Math.floor(xp / 2);
       
-      // 2. Дроп предметов (Рог, Крыло, Глаз) — 100% с каждого моба
+      // 2. Дроп предметов (Рог, Крыло, Глаз) — 100% с каждого моба, со стакиванием
       let dropMsg = '';
-      if (S.inv.length < S.invMax) {
-          const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
-          const newItem = { ...template, id: Date.now() + Math.random(), tier: 0, count: 1 };
-          S.inv.push(newItem); 
+      const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
+      const newItem = { ...template, id: Date.now() + Math.random(), tier: 0, count: 1 };
+      
+      // ⚡ Используем addItemToServer для стакивания
+      if (addItemToServer(S, newItem)) {
           dropMsg = ` 🎁 Выпал предмет: ${newItem.name}!`;
       } else {
           dropMsg = ` ❌ Рюкзак полон! Предмет не выпал.`;

@@ -44,7 +44,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     const S = players[charId];
     if (!S || S.points <= 0) return;
 
-    const stat = data.stat; // 'atk', 'def', 'hp', 'mp', 'crit'
+    const stat = data.stat;
     if (!['atk', 'def', 'hp', 'mp', 'crit'].includes(stat)) return;
 
     S.points--;
@@ -84,7 +84,6 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     const it = S.inv[data.index];
     
-    // Проверка на то, что это можно надеть
     if (it.slot === 'misc' || !['weapon', 'armor', 'amulet', 'shield'].includes(it.slot)) {
       return socket.emit('toast', '❌ Этот предмет нельзя надеть!');
     }
@@ -106,16 +105,15 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     // Надеваем новый
     S.equip[targetSlot] = it;
-    // ⚡ УДАЛЯЕМ ИЗ РЮКЗАКА
     S.inv.splice(data.index, 1);
 
-    // ⚡ Явно сохраняем в базу
+    // ⚡ ПРИНУДИТЕЛЬНО СОХРАНЯЕМ В БАЗУ
     if (supabase) {
-        await supabase.from('players').upsert({ char_id: S.charId, data: S });
+        const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
+        if (error) console.error('❌ ОШИБКА БАЗЫ ПРИ НАДЕВАНИИ:', error.message);
     }
     
-    // Отправляем клиенту
-    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === S.charId);
+    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === charId);
     if (s) s.emit('player_state', publicState(S));
     
     socket.emit('toast', '✅ Предмет надет!');
@@ -127,6 +125,8 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (!S) return;
 
     let actualSlot = data.slot;
+    
+    // ⚡ Если в указанном слоте пусто, ищем ЛЮБОЙ непустой слот
     if (!S.equip[actualSlot]) {
         for (let slot in S.equip) {
             if (S.equip[slot]) {
@@ -144,12 +144,13 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.inv.push(it);
     S.equip[actualSlot] = null;
 
-    // ⚡ Явно сохраняем в базу
+    // ⚡ ПРИНУДИТЕЛЬНО СОХРАНЯЕМ В БАЗУ
     if (supabase) {
-        await supabase.from('players').upsert({ char_id: S.charId, data: S });
+        const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
+        if (error) console.error('❌ ОШИБКА БАЗЫ ПРИ СНЯТИИ:', error.message);
     }
 
-    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === S.charId);
+    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === charId);
     if (s) s.emit('player_state', publicState(S));
     
     socket.emit('toast', 'Предмет снят.');

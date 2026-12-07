@@ -253,4 +253,49 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
     socket.emit('player_deleted');
   });
+// --- ПРОКАЧКА УМЕНИЙ ---
+socket.on('intent:upgrade_skill', async (data) => {
+  const charId = socket.data.charId;
+  const S = players[charId];
+  if (!S) return;
+
+  const skId = data.skillId;
+  const classData = CLASSES[S.cls];
+  if (!classData) return;
+
+  const sk = classData.skills.find(s => s.id === skId);
+  if (!sk) return socket.emit('toast', '❌ Умение не найдено!');
+
+  if (S.lvl < sk.reqLvl) {
+    return socket.emit('toast', `❌ Нужен ${sk.reqLvl} уровень!`);
+  }
+
+  const currentLv = S.skillLv[skId] || 0;
+  if (currentLv >= 10) {
+    return socket.emit('toast', '❌ Максимальный уровень умения!');
+  }
+
+  const cost = 150 * currentLv * currentLv; // Формула цены
+  if (S.silver < cost) {
+    return socket.emit('toast', `❌ Не хватает серебра! Нужно ${cost}⚪`);
+  }
+
+  // Списываем серебро и повышаем уровень
+  S.silver -= cost;
+  S.skillLv[skId] = currentLv + 1;
+
+  // Сохраняем в базу
+  if (supabase) {
+      const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
+      if (error) {
+          console.error('❌ ОШИБКА ПРИ ПРОКАЧКЕ УМЕНИЯ:', error.message);
+          return socket.emit('toast', '❌ Ошибка базы данных!');
+      }
+  }
+
+  const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === charId);
+  if (s) s.emit('player_state', publicState(S));
+  
+  socket.emit('toast', `✅ Умение ${sk.name} улучшено до ур. ${currentLv + 1}!`);
+});
 };

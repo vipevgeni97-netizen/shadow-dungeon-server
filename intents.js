@@ -126,7 +126,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.hp = st.hpMax;
     S.mp = st.mpMax;
 
-    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ (добавлено для шага heal)
+    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
         if (step && step.id === 'heal') {
@@ -388,7 +388,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.qBoard.splice(qi, 1);
     S.quests.push(q);
 
-    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ (добавлено для шага tavern)
+    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
         if (step && step.id === 'tavern') {
@@ -479,12 +479,11 @@ module.exports = function registerIntents(io, socket, ctx) {
   socket.on('intent:claim_tutorial_reward', async () => {
     const charId = socket.data.charId;
     const S = players[charId];
-    if (!S || !S.tutorial) return; // Убрали строгую проверку ready
+    if (!S || !S.tutorial) return;
 
     const step = TUTORIAL_STEPS[S.tutorial.step];
     if (!step) return;
 
-    // ⚡ Проверка готовности. Если сервер не знает (inventory/shop), доверяем клиенту
     let isReady = S.tutorial.ready;
     if (!isReady && (step.id === 'inventory' || step.id === 'shop')) {
         isReady = true;
@@ -503,7 +502,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (S.tutorial.step >= TUTORIAL_STEPS.length) {
         S.tutorial.status = 'complete';
     } else {
-        // ⚡ АВТОПРОВЕРКА СЛЕДУЮЩЕГО ШАГА (на сервере)
         const nextStep = TUTORIAL_STEPS[S.tutorial.step];
         if (nextStep) {
             if (nextStep.id === 'stats' && (S.stats.atk > 0 || S.stats.def > 0 || S.stats.hp > 0 || S.stats.mp > 0 || S.stats.crit > 0)) S.tutorial.ready = true;
@@ -521,7 +519,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('player_state', publicState(S));
     socket.emit('toast', '🎁 Награда получена!');
   });
-// intents.js (Добавь в конец, перед закрывающей скобкой module.exports = function...)
+
   // ================= РАЗЛОМ (СЕРВЕРНАЯ ЛОГИКА) =================
   const activeRifts = {}; // { charId: { timer, spawnTimer, mob, killed, num } }
 
@@ -578,7 +576,8 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('toast', '🌌 Вы вошли в разлом!');
 
       // ⚡ ЦИКЛ АТАКИ МОБА (каждые 3-7 секунд)
-      state.timer = setInterval(() => {
+      // ВАЖНО: добавили async перед скобками, так как внутри есть await
+      state.timer = setInterval(async () => {
           const s = players[charId];
           if (!s || !activeRifts[charId] || s.hp <= 0) {
               clearInterval(activeRifts[charId]?.timer);
@@ -610,7 +609,7 @@ module.exports = function registerIntents(io, socket, ctx) {
                   await savePlayer(s);
               }
           }
-      }, 5000); // Проверка каждые 5 сек, но реальная атака по nextAttack
+      }, 5000);
 
       // ⚡ ЦИКЛ СПАВНА (каждые 20 секунд)
       state.spawnTimer = setInterval(() => {
@@ -694,4 +693,5 @@ module.exports = function registerIntents(io, socket, ctx) {
           socket.emit('rift_end', { success: true, killed, msg: `🌌 Вы покинули разлом. Убито: ${killed}.` });
       }
   });
-};
+
+}; // ⚡ ЗАКРЫВАЮЩАЯ СКОБКА ВСЕЙ ФУНКЦИИ

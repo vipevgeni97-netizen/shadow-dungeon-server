@@ -8,25 +8,25 @@ const RACES = {
 };
 
 const CLASSES = {
-    warrior:{name:'Воин',icon:'⚔️',hp:1.35,mp:.8,atk:1.1,def:1.35,crit:.05, skills:[
+    warrior:{name:'Воин',icon:'⚔️',desc:'Высокие HP и защита.',hp:1.35,mp:.8,atk:1.1,def:1.35,crit:.05, skills:[
         {id:'power',name:'Мощный удар',icon:'💥',mult:1.9,cost:12,reqLvl:1},
         {id:'execute',name:'Казнь',icon:'🪓',mult:3.2,cost:20,reqLvl:5},
         {id:'w_def',name:'Стойка защиты',icon:'🛡️',type:'buff',buff:'def',val:30,cost:15,reqLvl:8,cd:15},
         {id:'w_hp',name:'Крик жизни',icon:'❤️',heal:0.4,cost:20,reqLvl:10,cd:20}
     ]},
-    archer:{name:'Лучник',icon:'🏹',hp:1,mp:1,atk:1.2,def:.9,crit:.22, skills:[
+    archer:{name:'Лучник',icon:'🏹',desc:'Высокий крит и атака.',hp:1,mp:1,atk:1.2,def:.9,crit:.22, skills:[
         {id:'double',name:'Двойной выстрел',icon:'🎯',mult:.9,cost:14,hits:2,reqLvl:1},
         {id:'aim',name:'Прицельный',icon:'🏹',mult:2.7,cost:26,reqLvl:6},
         {id:'a_atk',name:'Взгляд хищника',icon:'⚔️',type:'buff',buff:'atk',val:30,cost:18,reqLvl:8,cd:15},
         {id:'a_aoe',name:'Град стрел',icon:'🌪️',type:'aoe',mult:1.2,cost:30,reqLvl:10,cd:20}
     ]},
-    mage:{name:'Маг',icon:'🔮',hp:.8,mp:1.5,atk:1.3,def:.75,crit:.1, skills:[
+    mage:{name:'Маг',icon:'🔮',desc:'Огромная мана и урон.',hp:.8,mp:1.5,atk:1.3,def:.75,crit:.1, skills:[
         {id:'fireball',name:'Огненный шар',icon:'🔥',mult:2.4,cost:16,reqLvl:1},
         {id:'frost',name:'Ледяная стрела',icon:'❄️',mult:1.7,cost:13,freeze:.3,reqLvl:4},
         {id:'arcane',name:'Взрыв',icon:'💫',mult:1.2,cost:30,aoe:true,reqLvl:8},
         {id:'m_meteor',name:'Метеор',icon:'☄️',mult:2.5,cost:40,aoe:true,reqLvl:10,cd:20}
     ]},
-    priest:{name:'Жрец',icon:'✨',hp:1.1,mp:1.3,atk:.95,def:1.1,crit:.06, skills:[
+    priest:{name:'Жрец',icon:'✨',desc:'Лечит и бьёт светом.',hp:1.1,mp:1.3,atk:.95,def:1.1,crit:.06, skills:[
         {id:'heal',name:'Исцеление',icon:'💚',heal:.4,cost:18,reqLvl:1},
         {id:'smite',name:'Кара',icon:'⚡',mult:1.8,cost:12,reqLvl:3},
         {id:'p_curse',name:'Проклятие',icon:'💀',type:'dot',mult:0.8,duration:3,cost:15,reqLvl:8,cd:15},
@@ -35,212 +35,162 @@ const CLASSES = {
 };
 
 const DUNGEONS = [
-    { id: 1, name: 'Склеп', reqLvl: 1, mult: 1, count: 3, mobs: ['Скелет', 'Зомби'], micons: ['💀', '🧟'], waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}], boss: 'Жироклык', bicon: '🐀', skullRange:[2,10], cd: 15*60*1000 },
-    { id: 2, name: 'Каменные залы', reqLvl: 5, mult: 2, count: 4, mobs: ['Голем', 'Гоблин'], micons: ['🗿', '👺'], waves: [{count:3,note:'Волна 1'}, {count:4,note:'Волна 2'}], boss: 'Каменный страж', bicon: '🗿', skullRange:[5,15], cd: 15*60*1000 },
-    { id: 3, name: 'Разбойничье логово', reqLvl: 10, mult: 3, count: 5, mobs: ['Бандит', 'Лучник'], micons: ['🗡️', '🏹'], waves: [{count:4,note:'Волна 1'}, {count:5,note:'Волна 2'}], boss: 'Атаман', bicon: '🥷', skullRange:[10,25], cd: 20*60*1000 },
-    { id: 4, name: 'Забытый храм', reqLvl: 15, mult: 4, count: 6, mobs: ['Жрец', 'Элементаль'], micons: ['🧙', '✨'], waves: [{count:5,note:'Волна 1'}, {count:6,note:'Волна 2'}], boss: 'Верховный жрец', bicon: '🕍', skullRange:[15,35], cd: 25*60*1000 },
-    { id: 5, name: 'Огненная бездна', reqLvl: 20, mult: 5, count: 7, mobs: ['Бес', 'Демон'], micons: ['👿', '🔥'], waves: [{count:6,note:'Волна 1'}, {count:7,note:'Волна 2'}], boss: 'Повелитель Пламени', bicon: '🌋', skullRange:[20,45], cd: 30*60*1000, stages: [{name:'Этап Огня', mult: 5, boss:'Повелитель Пламени', bicon:'🌋', healBoss:false}, {name:'Этап Льда', mult: 6, boss:'Ледяная Королева', bicon:'❄️', healBoss:false}] },
-    { id: 6, name: 'Проклятые пески', reqLvl: 25, mult: 6, count: 8, mobs: ['Мумия', 'Скорпион'], micons: ['🧟', '🦂'], waves: [{count:7,note:'Волна 1'}, {count:8,note:'Волна 2'}], boss: 'Фараон', bicon: '⚱️', skullRange:[25,55], cd: 35*60*1000 },
-    { id: 7, name: 'Кровавый замок', reqLvl: 30, mult: 7, count: 9, mobs: ['Вампир', 'Гарпия'], micons: ['🧛', '🦇'], waves: [{count:8,note:'Волна 1'}, {count:9,note:'Волна 2'}], boss: 'Граф Дракула', bicon: '🦇', skullRange:[30,65], cd: 40*60*1000 },
-    { id: 8, name: 'Теневой разлом', reqLvl: 40, mult: 8, count: 10, mobs: ['Тень', 'Лич'], micons: ['👻', '💀'], waves: [{count:9,note:'Волна 1'}, {count:10,note:'Волна 2'}], boss: 'Владыка Теней', bicon: '🌑', skullRange:[40,80], cd: 45*60*1000 }
+    { id: 1, name: 'Тёмные катакомбы', reqLvl: 1, mult: 1, count: 10, mobs: ['Скелет-разведчик', 'Скелет-жрец', 'Зомби', 'Гниющий паук', 'Пещерная жаба'], micons: ['💀', '🧙', '🧟', '🕷️', '🐸'], waves: [{count:2,note:'Разминка.'}, {count:3,note:'Скелет-жрец лечит.'}, {count:3,note:'Пауки и жабы.'}], boss: 'Жироклык, вожак крыс', bicon: '🐀', skullRange:[2,15], cd: 15*60*1000 },
+    { id: 2, name: 'Забытые шахты', reqLvl: 3, mult: 1.7, count: 12, mobs: ['Гоблин-вор', 'Каменный голем', 'Паук-ядерник', 'Гнолл', 'Теневой змей'], micons: ['👺', '🗿', '🕷️', '👹', '🐍'], waves: [{count:2,note:'Воры и гноллы.'}, {count:3,note:'Голем.'}, {count:4,note:'Змей.'}], boss: 'Король гоблинов Крибл', bicon: '👑', skullRange:[6,30], cd: 20*60*1000 },
+    { id: 3, name: 'Логово разбойников', reqLvl: 6, mult: 2.5, count: 14, mobs: ['Разбойник', 'Наёмник', 'Бандит-лучник', 'Головорез', 'Плут'], micons: ['🗡️', '⚔️', '🏹', '🔨', '🎭'], waves: [{count:3,note:'Плуты.'}, {count:3,note:'Лучники!'}, {count:4,note:'Головорезы.'}], boss: 'Атаман Кровавый Рожок', bicon: '🪝', skullRange:[12,45], cd: 30*60*1000 },
+    { id: 4, name: 'Расколотый храм', reqLvl: 9, mult: 3.5, count: 16, mobs: ['Тёмный жрец', 'Ослеплённый паладин', 'Служитель тьмы', 'Светлый элементаль', 'Еретик'], micons: ['🧙', '🛡️', '👤', '✨', '🔥'], waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}], boss: 'Падший епископ', bicon: '⛪', skullRange:[15,35], cd: 45*60*1000, stages: [{name:'Этап 1: Врата Света', mult:3.5, boss:'Падший епископ', bicon:'⛪'}, {name:'Этап 2: Логово Тьмы', mult:4.0, boss:'Владыка Бездны', bicon:'👁️'}] },
+    { id: 5, name: 'Огненные глубины', reqLvl: 12, mult: 4.0, count: 16, mobs: ['Лавовый элементаль', 'Ифрит', 'Огненный змей', 'Демон', 'Пепельный голем'], micons: ['🔥', '👺', '🐍', '😈', '🗿'], waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}], boss: 'Повелитель Пламени', bicon: '🐉', skullRange:[20,45], cd: 45*60*1000, stages: [{name:'Этап 1: Пламя', mult:4.0, boss:'Повелитель Пламени', bicon:'🐉'}, {name:'Этап 2: Вечная мерзлота', mult:4.5, boss:'Ледяная Королева', bicon:'❄️'}, {name:'Этап 3: Гнев Небес', mult:5.0, boss:'Повелитель Грозы', bicon:'⚡'}] },
+    { id: 6, name: 'Руины цивилизации', reqLvl: 15, mult: 4.5, count: 18, mobs: ['Древний страж', 'Мумия', 'Проклятый идол', 'Каменная горгулья', 'Дух-хранитель'], micons: ['🗿', '🧟', '🗿', '🦇', '👻'], waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}], boss: 'Первый Император', bicon: '👑', skullRange:[25,55], cd: 50*60*1000, stages: [{name:'Этап 1: Залы', mult:4.5, boss:'Каменный Колосс', bicon:'🗿'}, {name:'Этап 2: Усыпальница', mult:5.0, boss:'Жрец-Мумия', bicon:'🧟'}, {name:'Этап 3: Трон', mult:5.5, boss:'Первый Император', bicon:'👑'}] },
+    { id: 7, name: 'Замок вампиров', reqLvl: 18, mult: 5.0, count: 20, mobs: ['Вампир-слуга', 'Кровавая дева', 'Призрак замка', 'Гарпия', 'Упырь'], micons: ['🧛', '👩‍🦰', '👻', '🦅', '🧟'], waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}], boss: 'Граф Носферату', bicon: '🧛‍♂️', skullRange:[30,65], cd: 60*60*1000, stages: [{name:'Этап 1: Врата', mult:5.0, boss:'Мажордом-Упырь', bicon:'🧟'}, {name:'Этап 2: Бальный зал', mult:5.5, boss:'Граф Носферату', bicon:'🧛‍♂️'}] },
+    { id: 8, name: 'Сердце Теней', reqLvl: 21, mult: 5.5, count: 22, mobs: ['Теневой охотник', 'Призрак', 'Лич', 'Страж бездны', 'Некромант'], micons: ['👤', '👻', '💀', '🛡️', '🧙'], waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}], boss: 'Владыка Теней', bicon: '💀', skullRange:[40,80], cd: 70*60*1000, stages: [{name:'Этап 1: Преддверие', mult:5.5, boss:'Страж Бездны', bicon:'🛡️'}, {name:'Этап 2: Костяной трон', mult:6.0, boss:'Король-Лич', bicon:'☠️'}, {name:'Этап 3: Бездна', mult:6.5, boss:'Владыка Теней', bicon:'💀'}] }
 ];
 
 const RARITY = [
-    { k: 'common', name: 'Обычный', mult: 1, color: '#fff' },
-    { k: 'improved', name: 'Улучшенный', mult: 1.3, color: '#4CAF50' },
-    { k: 'rare', name: 'Редкий', mult: 1.7, color: '#2196F3' },
-    { k: 'unique', name: 'Уникальный', mult: 2.2, color: '#9C27B0' },
-    { k: 'legend', name: 'Легендарный', mult: 3.0, color: '#FF9800' }
+    { k: 'grey', n: 'Потрёпанный', m: .6, c: 'r-grey' },
+    { k: 'common', n: 'Обычный', m: .9, c: 'r-common' },
+    { k: 'improved', n: 'Улучшенный', m: 1.1, c: 'r-improved' },
+    { k: 'rare', n: 'Редкий', m: 1.3, c: 'r-rare' },
+    { k: 'unique', n: 'Уникальный', m: 1.8, c: 'r-unique' },
+    { k: 'legend', n: 'Легендарный', m: 2.5, c: 'r-legend' }
 ];
 
 const ADJ_DATA = [
-    { n: 'Железный', bonus: 1 },
-    { n: 'Стальной', bonus: 2 },
-    { n: 'Кровавый', bonus: 3 },
-    { n: 'Тёмный', bonus: 4 },
-    { n: 'Светлый', bonus: 5 },
-    { n: 'Ледяной', bonus: 6 },
-    { n: 'Огненный', bonus: 7 },
-    { n: 'Грозовой', bonus: 8 }
+    { n: 'Железный', en: 'iron', bonus: 3, reqLvl: 1 },
+    { n: 'Стальной', en: 'steel', bonus: 5, reqLvl: 2 },
+    { n: 'Серебряный', en: 'silver', bonus: 7, reqLvl: 4 },
+    { n: 'Рунический', en: 'runic', bonus: 10, reqLvl: 6 },
+    { n: 'Тёмный', en: 'dark', bonus: 12, reqLvl: 8 },
+    { n: 'Светлый', en: 'light', bonus: 14, reqLvl: 10 },
+    { n: 'Огненный', en: 'fire', bonus: 16, reqLvl: 12 },
+    { n: 'Ледяной', en: 'ice', bonus: 18, reqLvl: 14 },
+    { n: 'Грозовой', en: 'storm', bonus: 20, reqLvl: 16 },
+    { n: 'Древний', en: 'ancient', bonus: 22, reqLvl: 18 },
+    { n: 'Кровавый', en: 'blood', bonus: 24, reqLvl: 20 },
+    { n: 'Благословенный', en: 'blessed', bonus: 30, reqLvl: 20 }
 ];
 
-// ⚡ ДОБАВИЛИ ВСЕ ТИПЫ ОРУЖИЯ И ИСПРАВИЛИ СЛОТ ЩИТА НА ARMOR
-const ITEM_TYPES = [
-    { n: 'Кинжал', icon: '🗡️', base: 'weapon', en: 'dagger' },
-    { n: 'Лук', icon: '🏹', base: 'weapon', en: 'bow' },
-    { n: 'Посох', icon: '🪄', base: 'weapon', en: 'staff' },
-    { n: 'Булава', icon: '🔨', base: 'weapon', en: 'mace' },
-    { n: 'Щит', icon: '🛡️', base: 'armor', en: 'shield' }, // ⚡ ТЕПЕРЬ БРОНЯ
-    { n: 'Амулет', icon: '📿', base: 'amulet', en: 'amulet' }
+const ITEM_TYPES = [ 
+    {slot:'weapon', n:'Кинжал', icon:'🗡️', cls:'warrior', base:'weapon', en:'dagger'}, 
+    {slot:'weapon', n:'Лук', icon:'🏹', cls:'archer', base:'weapon', en:'bow'}, 
+    {slot:'weapon', n:'Посох', icon:'🪄', cls:'mage', base:'weapon', en:'staff'}, 
+    {slot:'weapon', n:'Булава', icon:'🔨', cls:'priest', base:'weapon', en:'mace'},
+    {slot:'armor', n:'Щит', icon:'🛡️', base:'shield', en:'shield'}, 
+    {slot:'amulet', n:'Ожерелье', icon:'📿', base:'amulet', en:'amulet'}
 ];
 
-const WEAPON_BASE = { common:{atk:5,def:0,hp:0,luck:0}, improved:{atk:10,def:0,hp:0,luck:0}, rare:{atk:20,def:0,hp:0,luck:1}, unique:{atk:40,def:0,hp:0,luck:2} };
-const SHIELD_BASE = { common:{atk:0,def:5,hp:10,luck:0}, improved:{atk:0,def:10,hp:20,luck:0}, rare:{atk:0,def:20,hp:50,luck:1}, unique:{atk:0,def:40,hp:100,luck:2} };
-const AMULET_BASE = { common:{atk:0,def:0,hp:20,luck:1}, improved:{atk:0,def:0,hp:50,luck:2}, rare:{atk:0,def:0,hp:100,luck:4}, unique:{atk:0,def:0,hp:200,luck:8} };
+const WEAPON_BASE = { common:{atk:10,def:4,hp:10,luck:0}, improved:{atk:15,def:10,hp:20,luck:5}, rare:{atk:27,def:16,hp:35,luck:7}, unique:{atk:42,def:25,hp:60,luck:11} };
+const SHIELD_BASE = { common:{atk:3,def:10,hp:25,luck:0}, improved:{atk:4,def:14,hp:34,luck:0}, rare:{atk:5,def:18,hp:43,luck:0}, unique:{atk:6,def:22,hp:52,luck:0} };
+const AMULET_BASE = { common:{atk:7,def:5,hp:5,luck:5}, improved:{atk:9,def:7,hp:7,luck:7}, rare:{atk:12,def:9,hp:9,luck:9}, unique:{atk:16,def:12,hp:12,luck:12} };
 
-const ADJ_BY_DUNGEON = {
-    1: { bronze: ['Железный'], silver: ['Железный','Стальной'], gold: ['Стальной','Кровавый'] },
-    2: { bronze: ['Железный'], silver: ['Стальной'], gold: ['Кровавый','Тёмный'] },
-    3: { bronze: ['Стальной'], silver: ['Кровавый'], gold: ['Тёмный','Светлый'] },
-    4: { bronze: ['Кровавый'], silver: ['Тёмный','Светлый'], gold: ['Ледяной','Огненный'] },
-    5: { bronze: ['Тёмный'], silver: ['Огненный'], gold: ['Ледяной','Грозовой'] },
-    6: { bronze: ['Светлый'], silver: ['Ледяной'], gold: ['Огненный','Грозовой'] },
-    7: { bronze: ['Кровавый'], silver: ['Тёмный'], gold: ['Грозовой'] },
-    8: { bronze: ['Тёмный'], silver: ['Грозовой'], gold: ['Ледяной','Огненный'] }
-};
+function ceil(n){ return Math.ceil(n - 1e-9); }
+function tierMult(tier){ return 1 + tier * 0.10; }
 
-const GATHERING_DATA = {
-    mining: [{ id: 'copper', name: 'Медь', timeSec: 10, min: 1, max: 3 }, { id: 'iron', name: 'Железо', timeSec: 20, min: 1, max: 2 }],
-    herbalism: [{ id: 'herb', name: 'Трава', timeSec: 10, min: 1, max: 3 }]
-};
-
-const CRAFTING_DATA = {
-    alchemy: [{ id: 'potion_hp', name: 'Зелье HP', timeSec: 15, mats: { herb: 2 } }, { id: 'potion_mp', name: 'Зелье MP', timeSec: 15, mats: { herb: 1, dust: 1 } }]
-};
-
-// --- ФУНКЦИИ ---
-function genItem(tier, rarity, isBoss, adjName, typeName) {
-    const type = typeName ? ITEM_TYPES.find(t => t.n === typeName) : ITEM_TYPES[Math.floor(Math.random() * ITEM_TYPES.length)];
-    const baseSet = type.base === 'weapon' ? WEAPON_BASE : (type.base === 'armor' ? SHIELD_BASE : AMULET_BASE); // ⚡ SHIELD -> ARMOR
-    const rarData = RARITY.find(r => r.k === rarity) || RARITY[0];
-    const b = baseSet[rarity] || baseSet.common;
-    const adj = ADJ_DATA.find(a => a.n === adjName) || ADJ_DATA[0];
+function genItem(tier, forceRar, starter, adjName, forceType) {
+    tier = Math.max(0, Math.min(6, tier || 0));
+    const rk = forceRar || 'common';
+    const rarObj = RARITY.find(x => x.k === rk) || RARITY.find(x => x.k === 'common');
+    const rkSafe = rarObj.k;
+    let type;
     
-    const statMult = rarData.mult * (1 + (adj.bonus * 0.1));
+    if (starter) { 
+        const clsMap = { warrior: 'Кинжал', archer: 'Лук', mage: 'Посох', priest: 'Булава' };
+        type = ITEM_TYPES.find(t => t.slot === 'weapon' && t.n === clsMap[S.cls]) || ITEM_TYPES[0];
+    } else if (forceType) { 
+        type = ITEM_TYPES.find(t => t.en === forceType) || ITEM_TYPES[0];
+    } else { 
+        type = ITEM_TYPES[Math.floor(Math.random() * ITEM_TYPES.length)];
+    }
+
+    const baseRk = (rkSafe === 'legend') ? 'unique' : rkSafe;
+    const baseSet = type.base === 'weapon' ? WEAPON_BASE : type.base === 'shield' ? SHIELD_BASE : AMULET_BASE;
+    const base = baseSet[baseRk] || baseSet.common;
     
-    const atk = Math.floor(b.atk * statMult);
-    const def = Math.floor(b.def * statMult);
-    const hp = Math.floor(b.hp * statMult * 10);
-    const luck = Math.floor(b.luck * statMult);
+    let adjObj;
+    if (adjName) { adjObj = ADJ_DATA.find(a => a.n === adjName) || ADJ_DATA[0]; }
+    else if (starter) { adjObj = ADJ_DATA[0]; }
+    else { const nm = ADJ_DATA[Math.floor(Math.random() * ADJ_DATA.length)].n; adjObj = ADJ_DATA.find(a => a.n === nm) || ADJ_DATA[0]; }
+    
+    const bonus = adjObj.bonus;
+    const tm = tierMult(tier);
+    const atk = ceil((base.atk + bonus) * tm);
+    const def = ceil((base.def + bonus) * tm);
+    const hp = ceil((base.hp + bonus) * tm * 10);
+    const luck = ceil(((base.luck || 0) + bonus) * tm);
+    
+    const it = {
+        id: Date.now() + Math.random(),
+        tier, rar: rkSafe, slot: type.slot, icon: type.icon, 
+        img: `${adjObj.en}_${type.en}.png`, 
+        name: `${adjObj.n} ${type.n} +${tier}`,
+        adj: adjObj.n, reqLvl: adjObj.reqLvl,
+        atk, def, hp, luck
+    };
+    
+    if (type.slot === 'weapon' && type.cls) it.cls = type.cls;
+    if (!it.luck) delete it.luck;
+    
+    const statSum = it.atk + it.def + it.hp + (it.luck || 0) * 3;
+    const rarIdx = RARITY.findIndex(r => r.k === rkSafe);
+    it.price = Math.floor(statSum * (1 + rarIdx * 0.5) * (1 + tier * 0.15));
+    
+    return it;
+}
 
-    const adjEn = {
-        'Железный': 'iron', 'Стальной': 'steel', 'Серебряный': 'silver',
-        'Рунический': 'runic', 'Тёмный': 'dark', 'Светлый': 'light',
-        'Огненный': 'fire', 'Ледяной': 'ice', 'Грозовой': 'storm',
-        'Древний': 'ancient', 'Кровавый': 'blood', 'Благословенный': 'blessed'
-    }[adj.n] || 'iron';
-
-    const typeEn = type.en || 'dagger'; // ⚡ Берем английское имя из ITEM_TYPES
-
-    return {
-        name: `${adj.n} ${type.n} +${tier}`,
-        icon: type.icon,
-        img: `${adjEn}_${typeEn}.png`,
-        type: type.base,
-        slot: type.base,
-        rar: rarity,
-        adj: adj.n,
-        tier: tier,
-        atk: atk,
-        def: def,
-        hp: hp,
-        luck: luck,
-        price: Math.floor((atk + def + hp + luck * 3) * (1 + tier * 0.1)) + 10
+// ⚡ Твоя родная формула
+function baseStats(p) {
+    const r = RACES[p.race], c = CLASSES[p.cls], st = p.stats || { hp:0, mp:0, atk:0, def:0, crit:0 };
+    return { 
+        hpMax: Math.floor((60 * r.hp * c.hp + st.hp * 18 * r.hp) * 10), 
+        mpMax: Math.floor(30 * r.mp * c.mp + st.mp * 9 * r.mp), 
+        atk: Math.floor(12 * r.atk * c.atk + st.atk * 3 * r.atk), 
+        def: Math.floor(5 * r.def * c.def + st.def * 1.6 * r.def), 
+        crit: Math.min(.6, r.crit + c.crit + st.crit * .01) 
     };
 }
 
-function generateBossLoot(dungeon, diffKey, stage) {
-    const loot = [];
-    const adjList = (ADJ_BY_DUNGEON[dungeon.id] && ADJ_BY_DUNGEON[dungeon.id][diffKey]) || ['Железный'];
-    const adj = adjList[Math.floor(Math.random() * adjList.length)];
-
-    if (diffKey === 'bronze') {
-        loot.push(genItem(0, 'improved', false, adj));
-    } else if (diffKey === 'silver') {
-        loot.push(genItem(0, 'rare', false, adj));
-    } else if (diffKey === 'gold') {
-        loot.push(genItem(0, 'rare', false, adj));
-        if (Math.random() < 0.3) loot.push(genItem(0, 'unique', false, adj));
+function gearStats(p) {
+    let atk = 0, def = 0, hpB = 0, mpB = 0, crit = 0;
+    for (const s of ['weapon', 'armor', 'amulet']) {
+        const it = p.equip[s];
+        if (!it) continue;
+        if (it.reqLvl && p.lvl < it.reqLvl) continue;
+        atk += it.atk || 0;
+        def += it.def || 0;
+        hpB += it.hp || 0;
+        mpB += it.mp || 0;
+        crit += (it.luck ? it.luck / 100 : (it.crit || 0));
     }
-    return loot;
+    return { atk, def, hpB, mpB, crit };
 }
 
-// ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ РАСЧЕТА СТАТОВ
 function calcStats(p) {
-    if (!p) return { atk: 10, def: 5, hpMax: 100, mpMax: 50, crit: 0.05 };
-
-    const r = RACES[p.race] || RACES.human;
-    const c = CLASSES[p.cls] || CLASSES.warrior;
-    const st = p.stats || { hp:0, mp:0, atk:0, def:0, crit:0 };
+    const b = baseStats(p), g = gearStats(p);
+    let atk = b.atk + g.atk;
+    let def = b.def + g.def;
+    let hpMax = b.hpMax + g.hpB;
     
-    let hpMax = Math.floor((60 * r.hp * c.hp + st.hp * 18 * r.hp) * 10);
-    let mpMax = Math.floor(30 * r.mp * c.mp + st.mp * 9 * r.mp);
-    let atk = Math.floor(12 * r.atk * c.atk + st.atk * 3 * r.atk);
-    let def = Math.floor(5 * r.def * c.def + st.def * 1.6 * r.def);
-    let crit = Math.min(.6, r.crit + c.crit + st.crit * .01);
-
-    if (p.equip) {
-        for (const slot of ['weapon', 'armor', 'amulet']) {
-            const item = p.equip[slot];
-            if (item) {
-                if (item.reqLvl && p.lvl < item.reqLvl) continue;
-                atk += item.atk || 0;
-                def += item.def || 0;
-                hpMax += item.hp || 0;
-                mpMax += item.mp || 0;
-                crit += (item.luck ? item.luck / 100 : (item.crit || 0));
-            }
-        }
-    }
-
     if (p.buffs) {
         const now = Date.now();
         if ((p.buffs.atkTime || 0) > now) atk += (p.buffs.atk || 0);
         if ((p.buffs.defTime || 0) > now) def += (p.buffs.def || 0);
         if ((p.buffs.hpTime || 0) > now) hpMax += (p.buffs.hp || 0);
     }
-
-    return { hpMax, mpMax, atk, def, crit: Math.min(1, crit) };
+    return { hpMax: hpMax, mpMax: b.mpMax + g.mpB, atk: atk, def: def, crit: Math.min(1, b.crit + g.crit) };
 }
 
-function getSetBonus(equip, adjName) {
-    if (!equip) return { count: 0, bonus: 0, type: '' };
-    let count = 0, totalBonus = 0;
-    const slots = ['weapon', 'armor', 'amulet'];
-
-    for (const slot of slots) {
-        const it = equip[slot];
-        if (it && it.adj === adjName) {
-            count++;
-            if (adjName === 'Кровавый') {
-                if (it.rar === 'common') totalBonus += 0.01;
-                else if (it.rar === 'improved') totalBonus += 0.02;
-                else if (it.rar === 'rare') totalBonus += 0.03;
-                else if (it.rar === 'unique') totalBonus += 0.04;
-                else if (it.rar === 'legend') totalBonus += 0.05;
-            } else if (adjName === 'Тёмный' || adjName === 'Светлый' || adjName === 'Ледяной') {
-                if (it.rar === 'common') totalBonus += 0.03;
-                else if (it.rar === 'improved') totalBonus += 0.05;
-                else if (it.rar === 'rare') totalBonus += 0.08;
-                else if (it.rar === 'unique') totalBonus += 0.11;
-                else if (it.rar === 'legend') totalBonus += 0.15;
-            } else if (adjName === 'Огненный') {
-                if (it.rar === 'common') totalBonus += 0.10;
-                else if (it.rar === 'improved') totalBonus += 0.13;
-                else if (it.rar === 'rare') totalBonus += 0.16;
-                else if (it.rar === 'unique') totalBonus += 0.19;
-                else if (it.rar === 'legend') totalBonus += 0.23;
-            } else if (adjName === 'Грозовой') {
-                if (it.rar === 'common') totalBonus += 0.10;
-                else if (it.rar === 'improved') totalBonus += 0.12;
-                else if (it.rar === 'rare') totalBonus += 0.14;
-                else if (it.rar === 'unique') totalBonus += 0.16;
-                else if (it.rar === 'legend') totalBonus += 0.18;
-            }
-        }
-    }
-    return { count, bonus: count >= 3 ? totalBonus : 0, type: count >= 3 ? adjName : '' };
-}
-
+// Экспорт для сервера
 module.exports = { 
     RACES,
     CLASSES,
     DUNGEONS, 
-    generateBossLoot, 
     genItem,
     calcStats, 
-    getSetBonus,
-    GATHERING_DATA, 
-    CRAFTING_DATA,
-    ADJ_BY_DUNGEON
+    GATHERING_DATA: {
+        mining: [{ id: 'copper', name: 'Медь', timeSec: 10, min: 1, max: 3 }, { id: 'iron', name: 'Железо', timeSec: 20, min: 1, max: 2 }],
+        herbalism: [{ id: 'herb', name: 'Трава', timeSec: 10, min: 1, max: 3 }]
+    }, 
+    CRAFTING_DATA: {
+        alchemy: [{ id: 'potion_hp', name: 'Зелье HP', timeSec: 15, mats: { herb: 2 } }, { id: 'potion_mp', name: 'Зелье MP', timeSec: 15, mats: { herb: 1, dust: 1 } }]
+    },
+    ADJ_BY_DUNGEON: {}
 };

@@ -59,16 +59,15 @@ module.exports = function registerIntents(io, socket, ctx) {
   });
 
   // --- ОТДЫХ В ЛАГЕРЕ ---
-  socket.on('intent:camp_rest', async () => {
-    const charId = socket.data.charId;
-    const S = players[charId];
-    if (!S) return;
+socket.on('intent:camp_rest', async () => {
+  const charId = socket.data.charId;
+  const S = players[charId];
+  if (!S) return;
 
-    const st = calcStats(S);
-    S.hp = st.hpMax;
-    S.mp = st.mpMax;
+  const st = calcStats(S);
+  S.hp = st.hpMax;
+  S.mp = st.mpMax;
 
-    await savePlayer(S);
-    socket.emit('toast', '🔥 Здоровье и мана восстановлены!');
-  });
-};
+  await savePlayer(S); // ⚡ Эта функция сама отправит player_state клиенту
+  socket.emit('toast', '🔥 Здоровье и мана восстановлены!');
+});

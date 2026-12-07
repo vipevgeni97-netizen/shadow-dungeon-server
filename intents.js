@@ -111,13 +111,20 @@ module.exports = function registerIntents(io, socket, ctx) {
       S.inv.push(S.equip[targetSlot]);
     }
 
-    S.equip[targetSlot] = it;
+    // ⚡ УДАЛЯЕМ ИЗ РЮКЗАКА
     S.inv.splice(data.index, 1);
+    
+    // ⚡ НАДЕВАЕМ
+    S.equip[targetSlot] = it;
 
     // ⚡ ПРИНУДИТЕЛЬНО СОХРАНЯЕМ В БАЗУ
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
-        if (error) console.error('❌ ОШИБКА БАЗЫ ПРИ НАДЕВАНИИ:', error.message);
+        if (error) {
+            console.error('❌ ОШИБКА БАЗЫ ПРИ НАДЕВАНИИ:', error.message);
+            socket.emit('toast', '❌ Ошибка базы данных!');
+            return;
+        }
     }
     
     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === charId);
@@ -149,7 +156,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.inv.push(it);
     S.equip[actualSlot] = null;
 
-    // ⚡ ПРИНУДИТЕЛЬНО СОХРАНЯЕМ В БАЗУ
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });
         if (error) console.error('❌ ОШИБКА БАЗЫ ПРИ СНЯТИИ:', error.message);

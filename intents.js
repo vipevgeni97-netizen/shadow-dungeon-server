@@ -270,55 +270,65 @@ module.exports = function registerIntents(io, socket, ctx) {
   }
 
   // ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ
-  async function handleRiftMobDeath(charId, rift) {
-      const S = players[charId]; if (!S) return;
-      
-      // 1. Награды и статистика
-      rift.killed++; 
-      S.riftTotalKills = (S.riftTotalKills || 0) + 1; 
-      S.riftBest = Math.max(S.riftBest || 0, rift.killed);
-      
-      const xp = rift.mob.xp; 
-      S.silver += Math.floor(xp / 2); 
-      S.totalGold = (S.totalGold || 0) + Math.floor(xp / 2);
-      
-      // 2. Дроп предметов (Рог, Крыло, Глаз)
-      let dropMsg = '';
-      if (Math.random() < 0.10) {
-          const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
-          const newItem = { ...template, id: Date.now() + Math.random(), tier: 0, count: 1 };
-          S.inv.push(newItem); 
-          dropMsg = ` 🎁 Выпал предмет: ${newItem.name}!`;
-      }
+  // ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ
+async function handleRiftMobDeath(charId, rift) {
+    const S = players[charId]; if (!S) return;
+    
+    // 1. Награды и статистика
+    rift.killed++; 
+    S.riftTotalKills = (S.riftTotalKills || 0) + 1; 
+    S.riftBest = Math.max(S.riftBest || 0, rift.killed);
+    
+    const xp = rift.mob.xp; 
+    S.silver += Math.floor(xp / 2); 
+    S.totalGold = (S.totalGold || 0) + Math.floor(xp / 2);
+    
+    // 2. Дроп предметов (Рог, Крыло, Глаз) — ТЕПЕРЬ ПАДАЕТ 100% С КАЖДОГО МОБА
+    let dropMsg = '';
+    if (S.inv.length < S.invMax) {
+        const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
+        const newItem = { ...template, id: Date.now() + Math.random(), tier: 0, count: 1 };
+        S.inv.push(newItem); 
+        dropMsg = ` 🎁 Выпал предмет: ${newItem.name}!`;
+    } else {
+        dropMsg = ` ❌ Рюкзак полон! Предмет не выпал.`;
+    }
 
-      // 3. ⚡ ЗАСЧИТЫВАЕМ КВЕСТЫ (если убит монстр, похожий на цель квеста, или просто любой моб в разломе)
-      let questDoneMsg = '';
-      for (let i = S.quests.length - 1; i >= 0; i--) {
-          const q = S.quests[i];
-          if (q.progress < q.need) {
-              // Считаем любого моба в разломе подходящим для квеста (или проверяем по имени)
-              q.progress++;
-              if (q.progress >= q.need) {
-                  S.silver += q.gold; S.totalGold += q.gold;
-                  S.xp += q.xp; // Начисляем опыт
-                  questDoneMsg += ` ✅ Квест "${q.title}" выполнен!`;
-                  S.quests.splice(i, 1);
-              }
-          }
-      }
+    // 3. ⚡ ЗАСЧИТЫВАЕМ КВЕСТЫ
+    let questDoneMsg = '';
+    for (let i = S.quests.length - 1; i >= 0; i--) {
+        const q = S.quests[i];
+        if (q.progress < q.need) {
+            q.progress++;
+            if (q.progress >= q.need) {
+                S.silver += q.gold; S.totalGold += q.gold;
+                S.xp += q.xp; 
+                questDoneMsg += ` ✅ Квест "${q.title}" выполнен!`;
+                S.quests.splice(i, 1);
+            }
+        }
+    }
 
-      // 4. ⚡ ПРОВЕРКА ОБУЧЕНИЯ (Шаг 5: Убейте монстра в разломе)
-      if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
-          const step = TUTORIAL_STEPS[S.tutorial.step];
-          if (step && step.id === 'rift') {
-              S.tutorial.ready = true;
-          }
-      }
+    // 4. ⚡ ПРОВЕРКА ОБУЧЕНИЯ (Шаг 5)
+    if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+        const step = TUTORIAL_STEPS[S.tutorial.step];
+        if (step && step.id === 'rift') {
+            S.tutorial.ready = true;
+        }
+    }
 
-      // 5. Сохраняем и отправляем данные клиенту
-      await savePlayer(S);
-      socket.emit('rift_mob_dead', { xp, dropMsg, mobName: rift.mob.name, killed: rift.killed, silver: Math.floor(xp/2), questDoneMsg });
-      socket.emit('player_state', publicState(S)); // Обновляем весь стейт
+    // 5. Сохраняем и отправляем данные клиенту
+    await savePlayer(S);
+    socket.emit('rift_mob_dead', { xp, dropMsg, mobName: rift.mob.name, killed: rift.killed, silver: Math.floor(xp/2), questDoneMsg });
+    socket.emit('player_state', publicState(S)); 
+    
+    // 6. Спавним следующего моба
+    rift.num++; 
+    rift.mob = genRiftMob(rift.num); 
+    rift.nextSpawn = Date.now() + 20000;
+    
+    socket.emit('rift_state', { mob: rift.mob, killed: rift.killed, num: rift.num, nextAttack: rift.nextAttack, nextSpawn: rift.nextSpawn, playerHp: S.hp, playerMp: S.mp });
+}
       
       // 6. Спавним следующего моба
       rift.num++; 

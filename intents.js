@@ -78,33 +78,29 @@ module.exports = function registerIntents(io, socket, ctx) {
     const charId = socket.data.charId;
     const S = players[charId];
     
-    console.log("🔥 ПОПЫТКА НАДЕТЬ:", data, "ИНВЕНТАРЬ:", S ? S.inv : "НЕТ ПЕРСОНАЖА");
-
     if (!S || !S.inv || !S.inv[data.index]) {
-      console.log("❌ ОШИБКА: предмет не найден!");
       return socket.emit('toast', '❌ Ошибка: предмет не найден!');
     }
 
     const it = S.inv[data.index];
-    console.log("🔥 ПРЕДМЕТ:", it);
-
+    
     if (it.slot === 'misc' || !['weapon', 'armor', 'amulet', 'shield'].includes(it.slot)) {
-      console.log("❌ ОШИБКА: нельзя надеть, слот:", it.slot);
       return socket.emit('toast', '❌ Этот предмет нельзя надеть!');
     }
 
     if (it.reqLvl && S.lvl < it.reqLvl) {
-      console.log("❌ ОШИБКА: уровень мал");
       return socket.emit('toast', '❌ Нужен ' + it.reqLvl + ' уровень!');
     }
 
-    // ⚡ ИСПРАВЛЕНИЕ: Щит всегда надеваем в слот armor
+    // ⚡ Если это щит, надеваем его в слот armor
     const targetSlot = (it.slot === 'shield') ? 'armor' : it.slot;
     
+    // Снимаем старый предмет (если есть)
     if (S.equip[targetSlot]) {
       S.inv.push(S.equip[targetSlot]);
     }
 
+    // Надеваем новый
     S.equip[targetSlot] = it;
     S.inv.splice(data.index, 1);
 
@@ -116,15 +112,26 @@ module.exports = function registerIntents(io, socket, ctx) {
   socket.on('intent:unequip_item', async (data) => {
     const charId = socket.data.charId;
     const S = players[charId];
-    if (!S || !S.equip[data.slot]) return;
+    
+    if (!S) return;
+    
+    // ⚡ ИСПРАВЛЕНИЕ: Проверяем, есть ли предмет в слоте armor (для щита) или в обычном слоте
+    let actualSlot = data.slot;
+    if (actualSlot === 'armor' && !S.equip['armor'] && S.equip['shield']) {
+        actualSlot = 'shield';
+    }
+    
+    if (!S.equip[actualSlot]) {
+        return socket.emit('toast', '❌ В этом слоте пусто!');
+    }
 
     if (S.inv.length >= (S.invMax || 20)) {
       return socket.emit('toast', '❌ Рюкзак полон!');
     }
 
-    const it = S.equip[data.slot];
+    const it = S.equip[actualSlot];
     S.inv.push(it);
-    S.equip[data.slot] = null;
+    S.equip[actualSlot] = null;
 
     await savePlayer(S);
     socket.emit('player_state', publicState(S));
@@ -139,13 +146,12 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     const it = S.inv[data.index];
     
-    // Считаем цену: если в базе её нет, берем формулу
     let price = it.price;
     if (!price || isNaN(price)) {
         const baseValue = (it.atk || 0) + (it.def || 0) + (it.hp || 0) + (it.luck || 0) * 3;
         price = Math.floor(baseValue * 0.3) + 10;
     } else {
-        price = Math.floor(price * 0.3); // 30% от стоимости
+        price = Math.floor(price * 0.3);
     }
 
     S.silver += price;
@@ -203,22 +209,16 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('player_state', publicState(S));
     socket.emit('toast', '🎒 Инвентарь расширен до ' + S.invMax + ' слотов!');
   });
-// --- УДАЛЕНИЕ ПЕРСОНАЖА ---
-socket.on('intent:delete_player', async () => {
-  const charId = socket.data.charId;
-  if (!charId) return;
 
-  // Удаляем из памяти сервера
-  delete players[charId];
+  // --- УДАЛЕНИЕ ПЕРСОНАЖА ---
+  socket.on('intent:delete_player', async () => {
+    const charId = socket.data.charId;
+    if (!charId) return;
 
-  // Удаляем из базы данных Supabase
-  if (supabase) {
-    try { 
-      await supabase.from('players').delete().eq('char_id', charId); 
-    } catch(e) { console.error('Ошибка удаления:', e); }
-  }
-
-  // Говорим клиенту, что всё удалено
-  socket.emit('player_deleted');
-});
+    delete players[charId];
+    if (supabase) {
+      try { await supabase.from('players').delete().eq('char_id', charId); } catch(e) {}
+    }
+    socket.emit('player_deleted');
+  });
 };

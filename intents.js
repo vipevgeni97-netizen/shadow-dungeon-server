@@ -39,26 +39,6 @@ function addChainQuest(S, chain, stepIdx) {
     });
 }
 
-// ⚡ ФУНКЦИЯ ДОБАВЛЕНИЯ ПРЕДМЕТОВ (С УЧЕТОМ СТАКОВ)
-function addItemToServer(S, item) {
-    if (!S.inv) S.inv = [];
-    if (S.inv.length >= S.invMax) return false; // Рюкзак полон
-
-    // Проверяем, стакается ли предмет (misc, но не шкатулки/камни телепорта)
-    if (item.slot === 'misc' && item.name !== 'Шкатулка с сокровищами' && item.name !== 'Камень телепортации') {
-        const existing = S.inv.find(i => i.name === item.name);
-        if (existing) {
-            existing.count = (existing.count || 1) + (item.count || 1);
-            return true;
-        }
-    }
-
-    // Если не стакается или такого нет, добавляем как новый
-    item.count = item.count || 1;
-    S.inv.push(item);
-    return true;
-}
-
 // ⚡ ПРАВИЛЬНЫЙ ДРОП ДЛЯ РАЗЛОМА
 const MONSTER_DROPS = [
   { name: 'Крыло монстра', icon: '🦇', img: 'wing.png', rar: 'rare', slot: 'misc', price: 50, lore: 'Жуткое доказательство победы над тварью из разлома.' },
@@ -177,6 +157,22 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.materials.scrap = (S.materials.scrap || 0) + scrap; S.materials.dust = (S.materials.dust || 0) + dust;
     if (it.count && it.count > 1) { it.count--; } else { S.inv.splice(data.index, 1); }
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', `🔨 Разобрано: +${scrap} лома, +${dust} пыли.`);
+  });
+
+  // ⚡ ВЫБРАСЫВАНИЕ ПРЕДМЕТОВ И МАТЕРИАЛОВ (ПОЛНОСТЬЮ НА СЕРВЕРЕ)
+  socket.on('intent:throw_item', async (data) => {
+    const charId = socket.data.charId; const S = players[charId];
+    if (!S || !S.inv[data.index]) return;
+    const it = S.inv[data.index];
+    if (it.count && it.count > 1) { it.count--; } else { S.inv.splice(data.index, 1); }
+    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🗑 Предмет выброшен.');
+  });
+
+  socket.on('intent:throw_material', async (data) => {
+    const charId = socket.data.charId; const S = players[charId];
+    if (!S || !S.materials[data.key] || S.materials[data.key] <= 0) return;
+    S.materials[data.key]--;
+    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🗑 Материал выброшен.');
   });
 
   // --- РАСШИРЕНИЕ ИНВЕНТАРЯ ---
@@ -299,7 +295,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       return { id: 'rift_' + Date.now(), name: `${m.n} #${n}`, icon: m.i, dead: false, hp: hpMax, hpMax: hpMax, atk, def, xp, rift: true, riftNum: n, power: Math.round(power * 100) };
   }
 
-  // ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ
+  // ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ (УБРАНО ДУБЛИРОВАНИЕ)
   async function handleRiftMobDeath(charId, rift) {
       const S = players[charId]; if (!S) return;
       
@@ -312,13 +308,12 @@ module.exports = function registerIntents(io, socket, ctx) {
       S.silver += Math.floor(xp / 2); 
       S.totalGold = (S.totalGold || 0) + Math.floor(xp / 2);
       
-      // 2. Дроп предметов (Рог, Крыло, Глаз) — 100% с каждого моба, со стакиванием
+      // 2. Дроп предметов (Рог, Крыло, Глаз) — 100% с каждого моба
       let dropMsg = '';
-      const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
-      const newItem = { ...template, id: Date.now() + Math.random(), tier: 0, count: 1 };
-      
-      // ⚡ Используем addItemToServer для стакивания
-      if (addItemToServer(S, newItem)) {
+      if (S.inv.length < S.invMax) {
+          const template = MONSTER_DROPS[Math.floor(Math.random() * MONSTER_DROPS.length)];
+          const newItem = { ...template, id: Date.now() + Math.random(), tier: 0, count: 1 };
+          S.inv.push(newItem); 
           dropMsg = ` 🎁 Выпал предмет: ${newItem.name}!`;
       } else {
           dropMsg = ` ❌ Рюкзак полон! Предмет не выпал.`;
@@ -352,7 +347,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('rift_mob_dead', { xp, dropMsg, mobName: rift.mob.name, killed: rift.killed, silver: Math.floor(xp/2), questDoneMsg });
       socket.emit('player_state', publicState(S)); 
       
-      // 6. Спавним следующего моба
+      // 6. Спавним следующего моба (ТОЛЬКО ОДИН РАЗ)
       rift.num++; 
       rift.mob = genRiftMob(rift.num); 
       rift.nextSpawn = Date.now() + 20000;

@@ -103,6 +103,13 @@ module.exports = function registerIntents(io, socket, ctx) {
     const st = calcStats(S);
     if (S.hp > st.hpMax) S.hp = st.hpMax;
     if (S.mp > st.mpMax) S.mp = st.mpMax;
+  // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
+    if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+        const step = TUTORIAL_STEPS[S.tutorial.step];
+        if (step && step.id === 'stats' && step.isDone(S)) {
+            S.tutorial.ready = true;
+        }
+    }
 
     await savePlayer(S);
     socket.emit('player_state', publicState(S));
@@ -155,6 +162,13 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     S.equip[targetSlot] = it;
     S.inv.splice(data.index, 1);
+  // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
+    if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+        const step = TUTORIAL_STEPS[S.tutorial.step];
+        if (step && step.id === 'equip' && step.isDone(S)) {
+            S.tutorial.ready = true;
+        }
+    }
 
     if (supabase) {
         const { error } = await supabase.from('players').upsert({ char_id: S.charId, data: S });

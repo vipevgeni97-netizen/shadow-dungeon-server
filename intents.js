@@ -75,74 +75,86 @@ module.exports = function registerIntents(io, socket, ctx) {
 
   // --- ЭКИПИРОВКА ---
   socket.on('intent:equip_item', async (data) => {
-  const charId = socket.data.charId;
-  const S = players[charId];
-  
-  if (!S || !S.inv || !S.inv[data.index]) {
-    return socket.emit('toast', '❌ Ошибка: предмет не найден!');
-  }
+    const charId = socket.data.charId;
+    const S = players[charId];
+    
+    if (!S || !S.inv || !S.inv[data.index]) {
+      return socket.emit('toast', '❌ Ошибка: предмет не найден!');
+    }
 
-  const it = S.inv[data.index];
-  
-  // Проверка на то, что это можно надеть
-  if (it.slot === 'misc' || !['weapon', 'armor', 'amulet', 'shield'].includes(it.slot)) {
-    return socket.emit('toast', '❌ Этот предмет нельзя надеть!');
-  }
+    const it = S.inv[data.index];
+    
+    // Проверка на то, что это можно надеть
+    if (it.slot === 'misc' || !['weapon', 'armor', 'amulet', 'shield'].includes(it.slot)) {
+      return socket.emit('toast', '❌ Этот предмет нельзя надеть!');
+    }
 
-  if (it.reqLvl && S.lvl < it.reqLvl) {
-    return socket.emit('toast', '❌ Нужен ' + it.reqLvl + ' уровень!');
-  }
+    if (it.reqLvl && S.lvl < it.reqLvl) {
+      return socket.emit('toast', '❌ Нужен ' + it.reqLvl + ' уровень!');
+    }
 
-  // ⚡ ГЛАВНОЕ ИСПРАВЛЕНИЕ:
-  // Принудительно определяем слот для клиента
-  let targetSlot = it.slot;
-  if (it.slot === 'shield') targetSlot = 'armor';
-  if (it.slot === 'weapon' || it.type === 'weapon') targetSlot = 'weapon'; // Все оружие в weapon
-  if (it.slot === 'amulet' || it.type === 'amulet') targetSlot = 'amulet';
+    // ⚡ Принудительно определяем слот для клиента
+    let targetSlot = it.slot;
+    if (it.slot === 'shield') targetSlot = 'armor';
+    if (it.slot === 'weapon' || it.type === 'weapon') targetSlot = 'weapon';
+    if (it.slot === 'amulet' || it.type === 'amulet') targetSlot = 'amulet';
 
-  // Снимаем старый предмет (если есть)
-  if (S.equip[targetSlot]) {
-    S.inv.push(S.equip[targetSlot]);
-  }
+    // Снимаем старый предмет (если есть)
+    if (S.equip[targetSlot]) {
+      S.inv.push(S.equip[targetSlot]);
+    }
 
-  // Надеваем новый
-  S.equip[targetSlot] = it;
-  S.inv.splice(data.index, 1);
+    // Надеваем новый
+    S.equip[targetSlot] = it;
+    // ⚡ УДАЛЯЕМ ИЗ РЮКЗАКА
+    S.inv.splice(data.index, 1);
 
-  await savePlayer(S);
-  socket.emit('player_state', publicState(S));
-  socket.emit('toast', '✅ Предмет надет!');
-});
-socket.on('intent:unequip_item', async (data) => {
-  const charId = socket.data.charId;
-  const S = players[charId];
-  if (!S) return;
+    // ⚡ Явно сохраняем в базу
+    if (supabase) {
+        await supabase.from('players').upsert({ char_id: S.charId, data: S });
+    }
+    
+    // Отправляем клиенту
+    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === S.charId);
+    if (s) s.emit('player_state', publicState(S));
+    
+    socket.emit('toast', '✅ Предмет надет!');
+  });
 
-  let actualSlot = data.slot;
-  
-  // Если в слоте пусто — ищем первый попавшийся предмет
-  if (!S.equip[actualSlot]) {
-      for (let slot in S.equip) {
-          if (S.equip[slot]) {
-              actualSlot = slot;
-              break;
-          }
-      }
-  }
-  
-  if (!S.equip[actualSlot]) {
-      return socket.emit('toast', '❌ Экипировка пуста!');
-  }
+  socket.on('intent:unequip_item', async (data) => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
 
-  const it = S.equip[actualSlot];
-  S.inv.push(it);
-  S.equip[actualSlot] = null;
+    let actualSlot = data.slot;
+    if (!S.equip[actualSlot]) {
+        for (let slot in S.equip) {
+            if (S.equip[slot]) {
+                actualSlot = slot;
+                break;
+            }
+        }
+    }
+    
+    if (!S.equip[actualSlot]) {
+        return socket.emit('toast', '❌ Экипировка пуста!');
+    }
 
-  await savePlayer(S);
-  socket.emit('player_state', publicState(S));
-  socket.emit('toast', 'Предмет снят.');
-});
-  
+    const it = S.equip[actualSlot];
+    S.inv.push(it);
+    S.equip[actualSlot] = null;
+
+    // ⚡ Явно сохраняем в базу
+    if (supabase) {
+        await supabase.from('players').upsert({ char_id: S.charId, data: S });
+    }
+
+    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === S.charId);
+    if (s) s.emit('player_state', publicState(S));
+    
+    socket.emit('toast', 'Предмет снят.');
+  });
+
   // --- ПРОДАЖА И РАЗБОР ---
   socket.on('intent:sell_item', async (data) => {
     const charId = socket.data.charId;

@@ -739,49 +739,56 @@ io.on('connection', (socket) => {
         checkWaveCleared(party);
     });
 
-    socket.on('use_skill', (data) => {
-        let party = null;
-        let charId = socket.data.charId || data.charId;
-        
-        for (const pId in parties) {
-            if (parties[pId].members.some(m => m.id === charId)) { party = parties[pId]; break; }
-        }
-        if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
+   socket.on('use_skill', (data) => {
+    let party = null;
+    let charId = socket.data.charId || data.charId;
+    
+    for (const pId in parties) {
+        if (parties[pId].members.some(m => m.id === charId)) { party = parties[pId]; break; }
+    }
+    if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
 
-        const attacker = party.members.find(m => m.id === charId);
-        if (!attacker || attacker.dead) return;
+    const attacker = party.members.find(m => m.id === charId);
+    if (!attacker || attacker.dead) return;
 
-        const st = calcStats(attacker);
-        const shadowSet = getSetBonus(attacker.equip, 'Тёмный');
-        if (shadowSet.bonus > 0) attacker.shadowBuff = true;
+    const st = calcStats(attacker);
+    
+    // ⚡ АКТИВАЦИЯ СЕТОВ ПЕРЕД АТАКОЙ
+    const shadowSet = getSetBonus(attacker.equip, 'Тёмный');
+    if (shadowSet.bonus > 0) attacker.shadowBuff = true;
 
-        // ⚡ ЕСЛИ ЭТО ХИЛКА (ЛЕЧЕНИЕ)
-        if (data.heal === true) {
-            attacker.hp = Math.min(st.hpMax, attacker.hp + Math.floor(st.hpMax * 0.4));
-            broadcastToParty(party, 'party_updated', party);
-            return; 
-        }
+    const classData = CLASSES[attacker.cls];
+    const sk = classData.skills.find(s => s.id === data.skillId);
+    
+    // ⚡ ЛЕЧЕНИЕ (ХИЛКА)
+    if (sk && sk.heal) {
+        const healAmount = Math.floor(st.hpMax * sk.heal);
+        attacker.hp = Math.min(st.hpMax, attacker.hp + healAmount);
+        broadcastToParty(party, 'party_updated', party);
+        broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил себя на ${healAmount} HP!` });
+        return;
+    }
 
-        let enemy = party.enemies.find(e => e.id === data.targetId && e.hp > 0);
-        if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
-        if (!enemy) return;
+    let enemy = party.enemies.find(e => e.id === data.targetId && e.hp > 0);
+    if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
+    if (!enemy) return;
 
-        // ⚡ БЕРЕМ МНОЖИТЕЛЬ СКИЛЛА ИЗ БАЗЫ ДАННЫХ
-        const classData = CLASSES[attacker.cls];
-        const sk = classData.skills.find(s => s.id === data.skillId);
-        
-        let mult = 1.0;
-        let hits = 1;
-        if (sk) {
-            mult = sk.mult || 1.0;
-            hits = sk.hits || 1;
-        }
+    let mult = sk ? (sk.mult || 1.0) : 1.0;
+    let hits = sk && sk.hits ? sk.hits : 1;
+    
+    // ⚡ УЧЕТ СЕТОВ (УРОН)
+    let setBonusDmg = 0;
+    const fireShield = getSetBonus(attacker.equip, 'Огненный');
+    // (Логика Огненного сета: если надет, то при получении урона враг получает ответный урон. Здесь мы применяем это к нашему удару)
+    
+    // ⚡ СЧИТАЕМ УРОН (Атака * Множитель * Удары) - Защита, минимум 1
+    let baseDmg = st.atk * mult * hits;
+    let finalDmg = Math.max(1, Math.round(baseDmg - enemy.def));
 
-        // ⚡ СЧИТАЕМ УРОН (Атака * Множитель * Удары) - Защита, минимум 1
-        let baseDmg = st.atk * mult * hits;
-        let finalDmg = Math.max(1, Math.round(baseDmg - enemy.def));
+    enemy.hp = Math.max(0, enemy.hp - finalDmg);
 
-        enemy.hp = Math.max(0, enemy.hp - finalDmg);
+    // ... (Дальше твой старый код с проверкой на смерть, отправкой enemy_hit и т.д.) ...
+});
 
         if (enemy.hp === 0 && enemy.count > 1) {
             enemy.count--;

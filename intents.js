@@ -1,10 +1,11 @@
 // intents.js
 const { createNewPlayer, publicState } = require('./playerState.js');
+const { calcStats } = require('./gameData.js');
 
 module.exports = function registerIntents(io, socket, ctx) {
   const { players, savePlayer, supabase } = ctx;
 
-  // Создание персонажа
+  // --- СОЗДАНИЕ И ЗАГРУЗКА ---
   socket.on('intent:create_player', async (data) => {
     try {
       const charId = socket.data.charId;
@@ -23,7 +24,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
   });
 
-  // Запрос состояния (когда игрок заходит в игру)
   socket.on('intent:request_state', async () => {
     const charId = socket.data.charId;
     if (!charId) return socket.emit('error_msg', 'no_char_id');
@@ -36,5 +36,39 @@ module.exports = function registerIntents(io, socket, ctx) {
     
     if (!S) return socket.emit('no_player');
     socket.emit('player_state', publicState(S));
+  });
+
+  // --- ХАРАКТЕРИСТИКИ ---
+  socket.on('intent:alloc', async (data) => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S || S.points <= 0) return;
+
+    const stat = data.stat; // 'atk', 'def', 'hp', 'mp', 'crit'
+    if (!['atk', 'def', 'hp', 'mp', 'crit'].includes(stat)) return;
+
+    S.points--;
+    S.stats[stat] = (S.stats[stat] || 0) + 1;
+
+    // Пересчитываем здоровье и ману
+    const st = calcStats(S);
+    if (S.hp > st.hpMax) S.hp = st.hpMax;
+    if (S.mp > st.mpMax) S.mp = st.mpMax;
+
+    await savePlayer(S);
+  });
+
+  // --- ОТДЫХ В ЛАГЕРЕ ---
+  socket.on('intent:camp_rest', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
+
+    const st = calcStats(S);
+    S.hp = st.hpMax;
+    S.mp = st.mpMax;
+
+    await savePlayer(S);
+    socket.emit('toast', '🔥 Здоровье и мана восстановлены!');
   });
 };

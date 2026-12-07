@@ -110,34 +110,39 @@ module.exports = function registerIntents(io, socket, ctx) {
   });
 
   socket.on('intent:unequip_item', async (data) => {
-    const charId = socket.data.charId;
-    const S = players[charId];
-    
-    if (!S) return;
-    
-    // ⚡ ИСПРАВЛЕНИЕ: Проверяем, есть ли предмет в слоте armor (для щита) или в обычном слоте
-    let actualSlot = data.slot;
-    if (actualSlot === 'armor' && !S.equip['armor'] && S.equip['shield']) {
-        actualSlot = 'shield';
-    }
-    
-    if (!S.equip[actualSlot]) {
-        return socket.emit('toast', '❌ В этом слоте пусто!');
-    }
+  const charId = socket.data.charId;
+  const S = players[charId];
+  if (!S) return;
 
-    if (S.inv.length >= (S.invMax || 20)) {
-      return socket.emit('toast', '❌ Рюкзак полон!');
-    }
+  let actualSlot = data.slot;
+  
+  // ⚡ Если в указанном слоте пусто, ищем предмет во всех слотах
+  if (!S.equip[actualSlot]) {
+      for (let slot in S.equip) {
+          if (S.equip[slot]) {
+              actualSlot = slot;
+              break;
+          }
+      }
+  }
+  
+  // Если так и не нашли — значит, правда пусто
+  if (!S.equip[actualSlot]) {
+      return socket.emit('toast', '❌ В этом слоте пусто!');
+  }
 
-    const it = S.equip[actualSlot];
-    S.inv.push(it);
-    S.equip[actualSlot] = null;
+  if (S.inv.length >= (S.invMax || 20)) {
+    return socket.emit('toast', '❌ Рюкзак полон!');
+  }
 
-    await savePlayer(S);
-    socket.emit('player_state', publicState(S));
-    socket.emit('toast', 'Предмет снят.');
-  });
+  const it = S.equip[actualSlot];
+  S.inv.push(it);
+  S.equip[actualSlot] = null;
 
+  await savePlayer(S);
+  socket.emit('player_state', publicState(S));
+  socket.emit('toast', 'Предмет снят.');
+});
   // --- ПРОДАЖА И РАЗБОР ---
   socket.on('intent:sell_item', async (data) => {
     const charId = socket.data.charId;

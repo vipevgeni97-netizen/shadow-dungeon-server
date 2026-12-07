@@ -187,4 +187,22 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('player_state', publicState(S));
     socket.emit('toast', '🎒 Инвентарь расширен до ' + S.invMax + ' слотов!');
   });
+// --- УДАЛЕНИЕ ПЕРСОНАЖА ---
+socket.on('intent:delete_player', async () => {
+  const charId = socket.data.charId;
+  if (!charId) return;
+
+  // Удаляем из памяти сервера
+  delete players[charId];
+
+  // Удаляем из базы данных Supabase
+  if (supabase) {
+    try { 
+      await supabase.from('players').delete().eq('char_id', charId); 
+    } catch(e) { console.error('Ошибка удаления:', e); }
+  }
+
+  // Говорим клиенту, что всё удалено
+  socket.emit('player_deleted');
+});
 };

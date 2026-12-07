@@ -104,7 +104,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (S.hp > st.hpMax) S.hp = st.hpMax;
     if (S.mp > st.mpMax) S.mp = st.mpMax;
 
-    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ (упрощенная, без вызова isDone)
+    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
         if (step && step.id === 'stats') {
@@ -125,6 +125,14 @@ module.exports = function registerIntents(io, socket, ctx) {
     const st = calcStats(S);
     S.hp = st.hpMax;
     S.mp = st.mpMax;
+
+    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ (добавлено для шага heal)
+    if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+        const step = TUTORIAL_STEPS[S.tutorial.step];
+        if (step && step.id === 'heal') {
+            S.tutorial.ready = true;
+        }
+    }
 
     await savePlayer(S);
     socket.emit('player_state', publicState(S));
@@ -379,6 +387,14 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     S.qBoard.splice(qi, 1);
     S.quests.push(q);
+
+    // ⚡ ПРОВЕРКА ОБУЧЕНИЯ (добавлено для шага tavern)
+    if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+        const step = TUTORIAL_STEPS[S.tutorial.step];
+        if (step && step.id === 'tavern') {
+            S.tutorial.ready = true;
+        }
+    }
     
     while (S.qBoard.length < 4) {
         S.qBoard.push(genQuest(S.lvl));
@@ -463,10 +479,18 @@ module.exports = function registerIntents(io, socket, ctx) {
   socket.on('intent:claim_tutorial_reward', async () => {
     const charId = socket.data.charId;
     const S = players[charId];
-    if (!S || !S.tutorial || !S.tutorial.ready) return;
+    if (!S || !S.tutorial) return; // Убрали строгую проверку ready
 
     const step = TUTORIAL_STEPS[S.tutorial.step];
     if (!step) return;
+
+    // ⚡ Проверка готовности. Если сервер не знает (inventory/shop), доверяем клиенту
+    let isReady = S.tutorial.ready;
+    if (!isReady && (step.id === 'inventory' || step.id === 'shop')) {
+        isReady = true;
+    }
+
+    if (!isReady) return;
     
     const r = step.reward || {};
     if (r.silver) { S.silver += r.silver; S.totalGold = (S.totalGold || 0) + r.silver; }
@@ -478,6 +502,19 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     if (S.tutorial.step >= TUTORIAL_STEPS.length) {
         S.tutorial.status = 'complete';
+    } else {
+        // ⚡ АВТОПРОВЕРКА СЛЕДУЮЩЕГО ШАГА (на сервере)
+        const nextStep = TUTORIAL_STEPS[S.tutorial.step];
+        if (nextStep) {
+            if (nextStep.id === 'stats' && (S.stats.atk > 0 || S.stats.def > 0 || S.stats.hp > 0 || S.stats.mp > 0 || S.stats.crit > 0)) S.tutorial.ready = true;
+            if (nextStep.id === 'equip' && (S.equip.weapon || S.equip.armor || S.equip.amulet)) S.tutorial.ready = true;
+            if (nextStep.id === 'skill' && Object.values(S.skillLv).some(lv => lv > 1)) S.tutorial.ready = true;
+            if (nextStep.id === 'tavern' && S.quests.length > 0) S.tutorial.ready = true;
+            if (nextStep.id === 'rift' && (S.riftTotalKills || 0) > 0) S.tutorial.ready = true;
+            if (nextStep.id === 'dungeon' && Object.keys(S.done).length > 0) S.tutorial.ready = true;
+            if (nextStep.id === 'party' && S.party && S.party.id) S.tutorial.ready = true;
+            if (nextStep.id === 'professions' && S.professions && S.professions.mining && S.professions.mining.activeAction) S.tutorial.ready = true;
+        }
     }
 
     await savePlayer(S);

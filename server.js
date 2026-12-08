@@ -918,8 +918,8 @@ socket.on('send_chat_message', async (data) => {
             socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
         }
 
-        broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, isDead: !!enemy.dead, attackerName: attacker.name, dmg, isCrit, newCount: enemy.count || 1 });
-        
+       
+        broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, maxHp: enemy.maxHp, isDead: !!enemy.dead, attackerName: attacker.name, dmg, isCrit, newCount: enemy.count || 1 });
         checkBossPhase(party, enemy);
         checkWaveCleared(party);
     });

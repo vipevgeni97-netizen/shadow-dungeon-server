@@ -313,29 +313,47 @@ socket.on('send_chat_message', async (data) => {
     const charId = socket.data.charId;
     const p = players[charId];
     
+    // 1. Проверка на пустоту и наличие игрока
     if (!p || !text || !text.trim()) return;
 
+    // 2. Проверка оплаты
     if (channel === 'tavern') {
         if (!p.materials) p.materials = {};
         if (!p.materials.skull || p.materials.skull < 1) {
             return socket.emit('toast', '❌ Недостаточно черепов! Нужен 1 💀.');
         }
-        p.materials.skull -= 1;
     } else if (channel === 'auction') {
         if (p.silver < 5) {
             return socket.emit('toast', '❌ Недостаточно серебра! Нужно 5 серебра.');
         }
-        p.silver -= 5;
     }
 
+    // 3. Подготовка сообщения
     const msg = {
         sender_name: p.name,
         text: text.trim(),
         channel: channel
     };
 
-    if (supabase) await supabase.from('tavern_messages').insert([msg]);
+    // 4. Запись в базу (если есть подключение)
+    if (supabase) {
+        const { error } = await supabase.from('tavern_messages').insert([msg]);
+        
+        // ⚡ Если база выдала ошибку — СТОП. Не списываем ресурсы и не шлем сообщение.
+        if (error) {
+            console.error('❌ Ошибка записи в чат Supabase:', error);
+            return socket.emit('toast', '❌ Ошибка сервера при отправке сообщения.');
+        }
+    }
     
+    // 5. Если ошибки нет — списываем ресурсы
+    if (channel === 'tavern') {
+        p.materials.skull -= 1;
+    } else if (channel === 'auction') {
+        p.silver -= 5;
+    }
+
+    // 6. Рассылаем всем и сохраняем игрока
     io.emit('new_chat_message', msg); 
     socket.emit('player_state', publicState(p)); 
     await savePlayer(p);

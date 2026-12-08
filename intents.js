@@ -616,4 +616,44 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('player_state', publicState(S));
   });
 
+  // ================= ВЫХОД ИЗ БОЯ =================
+  socket.on('intent:leave_combat', async () => {
+    const charId = socket.data.charId;
+    
+    // Ищем группу, в которой состоит игрок
+    for (const pId in parties) {
+        const party = parties[pId];
+        if (party.members && party.members.some(m => m.id === charId)) {
+            
+            // Если бой идет, завершаем его
+            if (party.status === 'in_progress') {
+                party.status = 'finished';
+                // Если хочешь, чтобы группа проиграла, можно вызвать io.to(party.id).emit('party_failed');
+            }
+            
+            // Удаляем игрока из группы
+            party.members = party.members.filter(m => m.id !== charId);
+            
+            if (party.enemyInterval) clearInterval(party.enemyInterval);
+            
+            // Если группа пуста, удаляем её
+            if (party.members.length === 0) {
+                delete parties[pId];
+            }
+            
+            // Синхронизируем с БД
+            if (supabase) {
+                if (parties[pId]) {
+                    supabase.from('active_parties').upsert({ id: pId, data: parties[pId] }).then();
+                } else {
+                    supabase.from('active_parties').delete().eq('id', pId).then();
+                }
+            }
+        }
+    }
+    
+    // Отправляем клиенту подтверждение
+    socket.emit('left_success'); 
+  });
+
 }; // Закрывающая скобка

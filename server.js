@@ -1,19 +1,7 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-
-// ⚡ Импортируем всё, что нужно
-const gameData = require('./gameData.js');
-const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES } = gameData;
-
-// ⚡ ФИКС ОШИБКИ "Cannot read properties of undefined (reading 'bronze')"
-// Если в gameData.js нет DIFFS, мы создаем его прямо здесь
-const DIFFS = gameData.DIFFS || {
-  bronze: { name: 'Бронза', mult: 1, color: '#cd7f32', gold: 1, xp: 1 },
-  silver: { name: 'Серебро', mult: 1.5, color: '#c0c0c0', gold: 1.5, xp: 1.5 },
-  gold: { name: 'Золото', mult: 2, color: '#ffd700', gold: 2, xp: 2 }
-};
-
+const { DUNGEONS, DIFFS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES } = require('./gameData.js');
 const { createClient } = require('@supabase/supabase-js');
 const registerIntents = require('./intents.js');
 const { publicState } = require('./playerState.js');
@@ -784,115 +772,6 @@ io.on('connection', (socket) => {
     }
     if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
   });
-
-  // ================= ⚡ ОБРАБОТЧИК УМЕНИЙ =================
-  const handleSkillUse = async (data) => {
-    const charId = socket.data.charId || data.charId;
-    const S = players[charId];
-    if (!S) return;
-
-    const sk = CLASSES[S.cls].skills.find(s => s.id === data.skillId);
-    if (!sk) return;
-
-    const lv = S.skillLv[sk.id] || 1;
-    if (lv < 1) return socket.emit('toast', 'Умение не открыто!');
-
-    if (!S.skillCooldowns) S.skillCooldowns = {};
-    if (S.skillCooldowns[sk.id] > Date.now()) {
-      const left = Math.ceil((S.skillCooldowns[sk.id] - Date.now()) / 1000);
-      return socket.emit('toast', `⏳ Перезарядка: ${left}с`);
-    }
-    if (S.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
-
-    S.mp -= sk.cost;
-    if (sk.type === 'buff') { S.skillCooldowns[sk.id] = Date.now() + 80000; }
-    else if (sk.cd) { S.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000); }
-
-    const st = calcStats(S);
-    const mult = (sk.mult || 1) * (1 + 0.15 * (lv - 1));
-    const healPct = (sk.heal || 0) * (1 + 0.2 * (lv - 1));
-
-    if (sk.heal) {
-      let targetName = "себя";
-      let healed = 0;
-      if (data.partyId && data.targetAllyId && parties[data.partyId]) {
-        const ally = parties[data.partyId].members.find(m => m.id === data.targetAllyId);
-        if (ally) {
-          healed = Math.min(ally.maxHp - ally.hp, Math.floor(ally.maxHp * healPct));
-          ally.hp += healed;
-          targetName = ally.name;
-          socket.to(data.partyId).emit('player_hit', { targetId: ally.id, newHp: ally.hp, dmg: -healed, attackerName: S.name + ' (Хил)' });
-        }
-      } else {
-        healed = Math.min(st.hpMax - S.hp, Math.floor(st.hpMax * healPct));
-        S.hp += healed;
-      }
-      socket.emit('toast', `💚 Вы исцелили ${targetName} на ${healed} HP!`);
-    }
-    else if (sk.type === 'buff') {
-      if (!S.buffs) S.buffs = {};
-      const buffValues = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
-      S.buffs[sk.buff] = buffValues[lv] || 30;
-      S.buffs[sk.buff + 'Time'] = Date.now() + (10 + lv * 5) * 1000;
-      socket.emit('toast', `✨ Вы применили ${sk.name}!`);
-    }
-    else if (sk.type === 'massheal') {
-      const healed = Math.floor(st.hpMax * healPct);
-      S.hp = Math.min(st.hpMax, S.hp + healed);
-      socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
-    }
-    else {
-      const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
-      let target = null;
-
-      if (party && party.enemies) {
-        target = party.enemies[data.targetIdx];
-        if (!target || target.hp <= 0) {
-          target = party.enemies.find(e => e.hp > 0);
-        }
-      }
-
-      if (target) {
-        if (sk.aoe) {
-          let targets = party.enemies.filter(e => e.hp > 0);
-          targets.forEach(t => {
-            let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - t.def * 0.6));
-            t.hp = Math.max(0, t.hp - dmg);
-            io.to(party.id).emit('enemy_hit', { enemyId: t.id, newHp: t.hp, dmg, attackerName: S.name, isDead: t.hp <= 0, skillName: sk.name });
-          });
-          socket.emit('toast', `💫 ${sk.name} наносит урон всем врагам!`);
-        } else {
-          const hits = sk.hits || 1;
-          let totalDmg = 0;
-          let anyCrit = false;
-
-          for (let i = 0; i < hits; i++) {
-            let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
-            const crit = Math.random() < st.crit;
-            if (crit) { dmg = Math.round(dmg * 1.7); anyCrit = true; }
-            totalDmg += dmg;
-          }
-
-          target.hp = Math.max(0, target.hp - totalDmg);
-          io.to(party.id).emit('enemy_hit', { enemyId: target.id, newHp: target.hp, dmg: totalDmg, isCrit: anyCrit, attackerName: S.name, isDead: target.hp <= 0, skillName: sk.name });
-          socket.emit('toast', `✨ ${sk.name} наносит ${totalDmg} урона!`);
-        }
-        
-        if (party.enemies.every(e => e.hp <= 0)) {
-            checkWaveEnd(party.id);
-        }
-      } else {
-        socket.emit('toast', '❌ Противник не найден.');
-      }
-    }
-
-    await savePlayer(S);
-    socket.emit('player_state', publicState(S));
-  };
-
-  socket.on('intent:use_skill', handleSkillUse);
-  socket.on('use_skill', handleSkillUse);
-  // =========================================================================
 
   socket.on('intent:leave_combat', async () => {
     const charId = socket.data.charId;

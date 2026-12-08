@@ -1236,7 +1236,34 @@ function checkWaveCleared(party) {
         if (party.bossPhase) {
             party.status = 'finished';
             clearInterval(party.enemyInterval);
-            if (party.regenInterval) clearInterval(party.regenInterval); // ⚡ Останавливаем регенерацию
+            if (party.regenInterval) clearInterval(party.regenInterval); 
+               // ⚡ ЕСЛИ ЭТО БЫЛ ЗАКАЗ
+            if (party.isBounty && party.bountyQuest) {
+                const q = party.bountyQuest;
+                const p = players[party.leaderId];
+                
+                if (p) {
+                    // Начисляем награду
+                    p.silver += q.gold || 0;
+                    p.totalGold = (p.totalGold || 0) + (q.gold || 0);
+                    p.xp += q.xp || 0;
+                    
+                    // Удаляем квест из активных
+                    const qIndex = p.quests.findIndex(x => x.id === q.id);
+                    if (qIndex !== -1) p.quests.splice(qIndex, 1);
+                    
+                    if (supabase) supabase.from('players').upsert({ char_id: p.charId, data: p }).then();
+                    
+                    // Отправляем обновление игроку
+                    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === p.charId);
+                    if (s) s.emit('player_state', publicState(p));
+                }
+                
+                // Показываем экран победы, но без предметов, только с наградой
+                let lootData = { gold: q.gold, xp: q.xp, materials: {}, items: [] };
+                broadcastToParty(party, 'dungeon_finished', { loot: lootData });
+                return;
+            }      // ⚡ Останавливаем регенерацию
             
             let lootData = { gold: 100, xp: 50, materials: { skull: 5 }, items: [] };
             try { lootData = generateFinalLoot(party); } catch (e) { console.log("❌ Ошибка при генерации лута:", e.message); }

@@ -1223,7 +1223,7 @@ function checkBossPhase(party, boss) {
     }
 }
 
-// ⚡ НОВАЯ ФУНКЦИЯ РЕГЕНЕРАЦИИ (РАЗ В 8 СЕКУНД)
+// ⚡ НОВАЯ ФУНКЦИЯ РЕГЕНЕРАЦИИ (РАЗ В 10 СЕКУНД)
 function startRegenLoop(partyId) {
     const party = parties[partyId];
     if (!party) return;
@@ -1240,27 +1240,36 @@ function startRegenLoop(partyId) {
                 const p = players[m.id];
                 if (p) {
                     const st = calcStats(p);
-                    const regenHp = Math.floor(st.hpMax * 0.02);
-                    const regenMp = Math.floor(st.mpMax * 0.02);
                     
-                    if (regenHp > 0 || regenMp > 0) {
-                        m.hp = Math.min(st.hpMax, m.hp + regenHp);
-                        p.hp = m.hp; 
-                        p.mp = Math.min(st.mpMax, p.mp + regenMp);
+                    // ⚡ HP: 2% от максимума (минимум 1)
+                    const regenHp = Math.max(1, Math.floor(st.hpMax * 0.02));
+                    // ⚡ MP: ровно 5 единиц (но не больше максимума)
+                    const regenMp = 5;
+                    
+                    const oldHp = m.hp;
+                    const oldMp = p.mp;
 
+                    m.hp = Math.min(st.hpMax, m.hp + regenHp);
+                    p.hp = m.hp; 
+                    p.mp = Math.min(st.mpMax, p.mp + regenMp);
+
+                    const actualHp = m.hp - oldHp;
+                    const actualMp = p.mp - oldMp;
+
+                    if (actualHp > 0 || actualMp > 0) {
                         const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
                         if (s) s.emit('player_state', publicState(p));
 
+                        // ⚡ В лог пишем, сколько реально восстановилось и сколько стало
                         broadcastToParty(party, 'system_msg', { 
-                            text: `💚 ${m.name} восстанавливает ${regenHp} HP и ${regenMp} MP (регенерация)` 
+                            text: `💚 ${m.name} восстанавливает ${actualHp} HP и ${actualMp} MP (регенерация). Теперь: ${m.hp}/${st.hpMax} HP, ${p.mp}/${st.mpMax} MP.` 
                         });
                     }
                 }
             }
         });
-    }, 8000);
+    }, 10000); // ⚡ Раз в 10 секунд
 }
-
 function startEnemyTurnLoop(partyId) {
     const party = parties[partyId];
     if (!party) return;

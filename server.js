@@ -26,6 +26,22 @@ const activeCrafts = {};
 const activeWorkshop = {}; 
 const auctionLots = {}; 
 
+// ⚡ ФУНКЦИЯ УТОМЛЕНИЯ ДЛЯ СЕРВЕРА
+function applyFatigue(p) {
+    const now = Date.now();
+    if (!p.lastAttackTime) p.lastAttackTime = 0;
+    const elapsed = now - p.lastAttackTime;
+    const FATIGUE_MS = 4000;
+    
+    let currentAtk = calcStats(p).atk;
+    if (elapsed < FATIGUE_MS) {
+        const t = elapsed / FATIGUE_MS;
+        currentAtk = Math.max(1, Math.round(1 + (currentAtk - 1) * t));
+    }
+    p.lastAttackTime = now;
+    return currentAtk;
+}
+
 let worldBoss = {
     active: false, hp: 0, maxHp: 0, endTime: 0,
     damageStats: {}, playersInFight: [],
@@ -266,7 +282,7 @@ io.on('connection', (socket) => {
 
     // ⚡ РЕГИСТРАЦИЯ НОВЫХ ИНТЕНТОВ (Создание персонажа и т.д.)
     registerIntents(io, socket, {
-        players, savePlayer, supabase, parties, auctionLots, worldBoss, activeCrafts, activeWorkshop
+        players, savePlayer, supabase, parties, auctionLots, worldBoss, activeCrafts, activeWorkshop, battles: {} 
     });
 
     socket.on('set_char_id', (charId) => { socket.data.charId = charId; });
@@ -643,6 +659,36 @@ io.on('connection', (socket) => {
         }
     });
 
+    // ⚡ СОЛО-ПОДЗЕМЕЛЬЕ (Создает группу из 1 человека)
+    socket.on('start_solo_dungeon', (data) => {
+        socket.data.charId = data.charId;
+        const p = players[data.charId];
+        if (!p) return socket.emit('error_msg', 'Профиль не найден!');
+
+        const st = calcStats(p);
+        const partyId = 'P_' + Date.now() + '_' + Math.floor(Math.random()*1000);
+        
+        parties[partyId] = {
+            id: partyId, leaderId: p.charId, leaderName: p.name,
+            members: [{ 
+                id: p.charId, socketId: socket.id, name: p.name, 
+                hp: p.hp, maxHp: st.hpMax, lvl: p.lvl, 
+                cls: p.cls, race: p.race, stats: p.stats || {},
+                equip: p.equip || {}, offline: false, dead: false
+            }],
+            status: 'in_progress', dungeonId: data.dungeonId, difficulty: data.difficulty || 'bronze',
+            currentStage: 0, wave: 0, enemies: [], bossPhase: false, bossTurn: 0, healBoss: false, lootParticipants: []
+        };
+
+        const party = parties[partyId];
+        party.dungeonData = DUNGEONS.find(d => d.id === party.dungeonId) || DUNGEONS[0];
+        
+        socket.join(partyId);
+        spawnWave(party);
+        socket.emit('dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name, wave: 1 } });
+        startEnemyTurnLoop(partyId);
+    });
+
     socket.on('start_dungeon', (partyId) => {
         const party = parties[partyId];
         if (!party || party.leaderId !== socket.data.charId || party.status === 'in_progress') return;
@@ -676,7 +722,7 @@ io.on('connection', (socket) => {
         socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
     });
 
-    // --- АТАКА ИГРОКА (С УЧЕТОМ ВСЕХ СЕТОВ) ---
+    // --- АТАКА ИГРОКА (С УЧЕТОМ ВСЕХ СЕТОВ И УТОМЛЕНИЯ) ---
     socket.on('player_attack', (data) => {
         const charId = socket.data.charId || data.charId;
         const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
@@ -695,13 +741,15 @@ io.on('connection', (socket) => {
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
         const p = players[charId]; 
-        let atkValue = p ? calcStats(p).atk : 10; 
+        
+        // ⚡ ПРИМЕНЯЕМ УТОМЛЕНИЕ
+        let atkValue = p ? applyFatigue(p) : 10; 
         let critValue = p ? calcStats(p).crit : 0.05;
 
         if (attacker.buffAtk) atkValue += attacker.buffAtk;
 
         let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
-        let dmg = Math.max(1, Math.round(baseDmg - enemy.def));
+        let dmg = Math.max(1, Math.round(baseDmg - enemy.def * 0.5)); // Немного уменьшил влияние дефа
 
         const isCrit = Math.random() < critValue; 
         if (isCrit) dmg = Math.floor(dmg * 1.7);
@@ -816,7 +864,7 @@ io.on('connection', (socket) => {
             
             party.enemies.forEach(enemy => {
                 if (enemy.hp > 0) {
-                    let finalDmg = Math.max(1, Math.round((st.atk * mult) - enemy.def));
+                    let finalDmg = Math.max(1, Math.round((st.atk * mult) - enemy.def * 0.5));
                     enemy.hp = Math.max(0, enemy.hp - finalDmg);
                     broadcastToParty(party, 'enemy_hit', { 
                         enemyId: String(enemy.id), newHp: enemy.hp, isDead: enemy.hp <= 0, 
@@ -845,7 +893,7 @@ io.on('connection', (socket) => {
         let mult = sk.mult || 1.0;
         let hits = sk.hits || 1;
         let baseDmg = st.atk * mult * hits;
-        let finalDmg = Math.max(1, Math.round(baseDmg - enemy.def));
+        let finalDmg = Math.max(1, Math.round(baseDmg - enemy.def * 0.5));
 
         enemy.hp = Math.max(0, enemy.hp - finalDmg);
 

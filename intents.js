@@ -412,7 +412,9 @@ module.exports = function registerIntents(io, socket, ctx) {
           const mob = activeRifts[charId].mob;
           if (!mob.dead) {
               const st = calcStats(s); const dmg = Math.max(1, Math.round(mob.atk * (0.85 + Math.random() * 0.3) - st.def * 0.55));
-              s.hp = Math.max(0, s.hp - dmg); socket.emit('rift_monster_hit', { dmg, mobName: mob.name, playerHp: s.hp });
+s.hp = Math.max(0, s.hp - dmg);
+// ⚡ Отправляем обновленное HP игрока и актуальное HP моба
+socket.emit('rift_monster_hit', { dmg, mobName: mob.name, playerHp: s.hp, mobHp: mob.hp, maxHp: mob.hpMax });
               if (s.hp <= 0) {
                   clearInterval(activeRifts[charId].timer); clearInterval(activeRifts[charId].spawnTimer);
                   s.silver = Math.max(0, s.silver - Math.floor(s.silver * 0.05)); s.riftBest = Math.max(s.riftBest || 0, activeRifts[charId].killed);

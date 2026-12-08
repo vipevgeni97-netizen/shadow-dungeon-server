@@ -1237,13 +1237,13 @@ function checkWaveCleared(party) {
             party.status = 'finished';
             clearInterval(party.enemyInterval);
             if (party.regenInterval) clearInterval(party.regenInterval); 
-               // ⚡ ЕСЛИ ЭТО БЫЛ ЗАКАЗ
+
+            // ⚡ ЕСЛИ ЭТО ЗАКАЗ ИЗ ТАВЕРНЫ (МГНОВЕННАЯ НАГРАДА)
             if (party.isBounty && party.bountyQuest) {
                 const q = party.bountyQuest;
                 const p = players[party.leaderId];
                 
                 if (p) {
-                    // Начисляем награду
                     p.silver += q.gold || 0;
                     p.totalGold = (p.totalGold || 0) + (q.gold || 0);
                     p.xp += q.xp || 0;
@@ -1254,17 +1254,19 @@ function checkWaveCleared(party) {
                     
                     if (supabase) supabase.from('players').upsert({ char_id: p.charId, data: p }).then();
                     
-                    // Отправляем обновление игроку
+                    // Отправляем обновление игроку и уведомление
                     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === p.charId);
-                    if (s) s.emit('player_state', publicState(p));
+                    if (s) {
+                        s.emit('player_state', publicState(p));
+                        s.emit('toast', `🎯 Заказ выполнен! Получено: ${q.gold} серебра, ${q.xp} опыта.`);
+                        s.emit('bounty_finished'); // ⚡ Специальное событие для выхода из боя
+                    }
                 }
-                
-                // Показываем экран победы, но без предметов, только с наградой
-                let lootData = { gold: q.gold, xp: q.xp, materials: {}, items: [] };
-                broadcastToParty(party, 'dungeon_finished', { loot: lootData });
+                delete parties[party.id];
                 return;
-            }      // ⚡ Останавливаем регенерацию
-            
+            }
+
+            // ⚡ ОБЫЧНОЕ ПОДЗЕМЕЛЬЕ (ТВОЙ СТАРЫЙ КОД)
             let lootData = { gold: 100, xp: 50, materials: { skull: 5 }, items: [] };
             try { lootData = generateFinalLoot(party); } catch (e) { console.log("❌ Ошибка при генерации лута:", e.message); }
 

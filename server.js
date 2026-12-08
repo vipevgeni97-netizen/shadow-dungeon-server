@@ -1,7 +1,8 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES } = require('./gameData.js');
+// ⚡ ИСПРАВЛЕНИЕ: Добавлен DIFFS в импорт
+const { DUNGEONS, DIFFS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES } = require('./gameData.js');
 const { createClient } = require('@supabase/supabase-js');
 const registerIntents = require('./intents.js');
 const { publicState } = require('./playerState.js');
@@ -324,7 +325,7 @@ function spawnWave(party) {
   const d = party.dungeonData;
   const wave = d.waves[0] || { count: 2, note: 'Волна 1' };
   let newEnemies = [];
-  const diff = DIFFS[party.difficulty] || DIFFS.bronze;
+  const diff = DIFFS[party.difficulty] || DIFFS.bronze; // Теперь DIFFS импортирован
   for (let i = 0; i < wave.count; i++) {
     const mobName = (d.monsters && d.monsters.length > 0) ? d.monsters[Math.floor(Math.random() * d.monsters.length)] : 'Монстр';
     const hp = Math.floor((100 + d.reqLvl * 20) * diff.mult);
@@ -338,7 +339,6 @@ function spawnWave(party) {
 
 // ================= СОКЕТЫ =================
 io.on('connection', (socket) => {
-  // ⚡ RATE LIMIT (Защита от спама)
   socket.use((packet, next) => {
     const name = packet[0];
     if (name === 'set_char_id' || name === 'load_player') return next();
@@ -349,7 +349,6 @@ io.on('connection', (socket) => {
     next();
   });
 
-  // ⚡ РЕГИСТРАЦИЯ НОВЫХ ИНТЕНТОВ (Создание персонажа и т.д.)
   registerIntents(io, socket, {
     players, savePlayer, supabase, parties, auctionLots, worldBoss, activeCrafts, activeWorkshop, battles: {}
   });
@@ -358,7 +357,6 @@ io.on('connection', (socket) => {
     socket.data.charId = charId;
   });
 
-  // ⚡ ИСПРАВЛЕННАЯ ЗАГРУЗКА ПЕРСОНАЖА
   socket.on('load_player', async (charId) => {
     if (!supabase) return;
     try {
@@ -680,7 +678,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  // ⚡ СОЛО-ПОДЗЕМЕЛЬЕ (Создает группу из 1 человека)
+  // ⚡ СОЛО-ПОДЗЕМЕЛЬЕ
   socket.on('start_solo_dungeon', (data) => {
     socket.data.charId = data.charId;
     const p = players[data.charId];
@@ -738,7 +736,7 @@ io.on('connection', (socket) => {
     socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
   });
 
-  // --- АТАКА ИГРОКА (ПОЛНЫЙ КОД) ---
+  // --- АТАКА ИГРОКА ---
   socket.on('player_attack', (data) => {
     const charId = socket.data.charId || data.charId;
     const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));

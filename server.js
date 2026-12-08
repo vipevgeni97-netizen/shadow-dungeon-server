@@ -822,7 +822,7 @@ io.on('connection', (socket) => {
     });
 
     // --- СКИЛЛЫ (С УЧЕТОМ ВСЕХ СЕТОВ) ---
-    socket.on('use_skill', async (data) => { // ⚡ СДЕЛАЛИ ASYNC ДЛЯ ЗАГРУЗКИ ИГРОКА
+    const handleSkillUse = async (data) => { // ⚡ ВЫНЕСЛИ В ОТДЕЛЬНУЮ ФУНКЦИЮ ДЛЯ ПРАВИЛЬНОГО СОБЫТИЯ
         const charId = socket.data.charId || data.charId;
         const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
         if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
@@ -958,7 +958,11 @@ io.on('connection', (socket) => {
         
         const stormBonus = getSetBonus(attacker.equip, 'Грозовой').bonus;
         if (stormBonus > 0) { attacker.stormChargeActive = true; attacker.stormShockBonus = stormBonus; broadcastToParty(party, 'system_msg', { text: `⚡ ${attacker.name} зарядил электрошок!` }); }
-    });
+    };
+
+    // ⚡ СЛУШАЕМ ОБА ВАРИАНТА СОБЫТИЙ
+    socket.on('intent:use_skill', handleSkillUse);
+    socket.on('use_skill', handleSkillUse);
 
     socket.on('sync_hp', (data) => {
         for (const partyId in parties) {

@@ -1,7 +1,19 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { DUNGEONS, DIFFS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES } = require('./gameData.js');
+
+// ⚡ Импортируем gameData целиком
+const gameData = require('./gameData.js');
+const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES } = gameData;
+
+// ⚡ СПАСЕНИЕ ОТ ОШИБКИ "Cannot read properties of undefined (reading 'bronze')"
+// Если в твоем gameData.js нет DIFFS, этот код создаст его принудительно
+const DIFFS = gameData.DIFFS || {
+  bronze: { name: 'Бронза', mult: 1, color: '#cd7f32' },
+  silver: { name: 'Серебро', mult: 1.5, color: '#c0c0c0' },
+  gold: { name: 'Золото', mult: 2, color: '#ffd700' }
+};
+
 const { createClient } = require('@supabase/supabase-js');
 const registerIntents = require('./intents.js');
 const { publicState } = require('./playerState.js');
@@ -773,7 +785,7 @@ io.on('connection', (socket) => {
     if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
   });
 
-  // ================= ⚡ ОБРАБОТЧИК УМЕНИЙ (ДОБАВЛЕН) =================
+  // ================= ⚡ ОБРАБОТЧИК УМЕНИЙ =================
   const handleSkillUse = async (data) => {
     const charId = socket.data.charId || data.charId;
     const S = players[charId];

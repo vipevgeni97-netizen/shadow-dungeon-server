@@ -88,6 +88,7 @@ async function loadAllDataFromDB() {
                 parties[row.data.id] = row.data; 
                 if (row.data.status === 'in_progress') {
                     startEnemyTurnLoop(row.data.id);
+                    startRegenLoop(row.data.id);
                 }
             }
         });
@@ -687,6 +688,7 @@ io.on('connection', (socket) => {
         spawnWave(party);
         socket.emit('dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name, wave: 1 } });
         startEnemyTurnLoop(partyId);
+        startRegenLoop(partyId); // ⚡ Запуск регенерации
     });
 
     socket.on('start_dungeon', (partyId) => {
@@ -710,6 +712,7 @@ io.on('connection', (socket) => {
             battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name, wave: 1 } 
         });
         startEnemyTurnLoop(partyId);
+        startRegenLoop(partyId); // ⚡ Запуск регенерации
         if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
     });
 
@@ -1004,6 +1007,7 @@ io.on('connection', (socket) => {
         if (party.members.length === 0) { 
             delete parties[partyId]; 
             if (party.enemyInterval) clearInterval(party.enemyInterval);
+            if (party.regenInterval) clearInterval(party.regenInterval);
             if (party.lootTimer) clearTimeout(party.lootTimer);
             if (supabase) supabase.from('active_parties').delete().eq('id', partyId).then(); 
         } else {
@@ -1032,6 +1036,7 @@ io.on('connection', (socket) => {
                     if (currentParty && currentParty.members.every(m => m.offline)) {
                         delete parties[partyId];
                         if (currentParty.enemyInterval) clearInterval(currentParty.enemyInterval);
+                        if (currentParty.regenInterval) clearInterval(currentParty.regenInterval);
                         if (currentParty.lootTimer) clearTimeout(currentParty.lootTimer);
                         if (supabase) supabase.from('active_parties').delete().eq('id', partyId).then();
                     }
@@ -1119,6 +1124,7 @@ function checkWaveCleared(party) {
         if (party.bossPhase) {
             party.status = 'finished';
             clearInterval(party.enemyInterval);
+            if (party.regenInterval) clearInterval(party.regenInterval); // ⚡ Останавливаем регенерацию
             
             let lootData = { gold: 100, xp: 50, materials: { skull: 5 }, items: [] };
             try { lootData = generateFinalLoot(party); } catch (e) { console.log("❌ Ошибка при генерации лута:", e.message); }
@@ -1217,15 +1223,18 @@ function checkBossPhase(party, boss) {
     }
 }
 
-function startEnemyTurnLoop(partyId) {
+// ⚡ НОВАЯ ФУНКЦИЯ РЕГЕНЕРАЦИИ (РАЗ В 8 СЕКУНД)
+function startRegenLoop(partyId) {
     const party = parties[partyId];
     if (!party) return;
-    if (party.enemyInterval) clearInterval(party.enemyInterval);
+    if (party.regenInterval) clearInterval(party.regenInterval);
 
-    party.enemyInterval = setInterval(() => {
-        if (party.status !== 'in_progress') { clearInterval(party.enemyInterval); return; }
+    party.regenInterval = setInterval(() => {
+        if (party.status !== 'in_progress') { 
+            clearInterval(party.regenInterval); 
+            return; 
+        }
 
-        // ⚡ РЕГЕНЕРАЦИЯ ИГРОКОВ (каждые 4 секунды)
         party.members.forEach(m => {
             if (!m.dead && m.hp > 0) {
                 const p = players[m.id];
@@ -1234,18 +1243,31 @@ function startEnemyTurnLoop(partyId) {
                     const regenHp = Math.floor(st.hpMax * 0.02);
                     const regenMp = Math.floor(st.mpMax * 0.02);
                     
-                    m.hp = Math.min(st.hpMax, m.hp + regenHp);
-                    p.hp = m.hp; 
-                    p.mp = Math.min(st.mpMax, p.mp + regenMp);
-                    
-                    // ⚡ ВСЕГДА отправляем обновление, если есть реген
                     if (regenHp > 0 || regenMp > 0) {
+                        m.hp = Math.min(st.hpMax, m.hp + regenHp);
+                        p.hp = m.hp; 
+                        p.mp = Math.min(st.mpMax, p.mp + regenMp);
+
                         const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
                         if (s) s.emit('player_state', publicState(p));
+
+                        broadcastToParty(party, 'system_msg', { 
+                            text: `💚 ${m.name} восстанавливает ${regenHp} HP и ${regenMp} MP (регенерация)` 
+                        });
                     }
                 }
             }
         });
+    }, 8000);
+}
+
+function startEnemyTurnLoop(partyId) {
+    const party = parties[partyId];
+    if (!party) return;
+    if (party.enemyInterval) clearInterval(party.enemyInterval);
+
+    party.enemyInterval = setInterval(() => {
+        if (party.status !== 'in_progress') { clearInterval(party.enemyInterval); return; }
 
         const aliveEnemies = party.enemies.filter(e => e.hp > 0);
         const alivePlayers = party.members.filter(m => !m.dead && m.hp > 0);
@@ -1340,8 +1362,6 @@ function startEnemyTurnLoop(partyId) {
         if (isMassive) finalDmg = Math.floor(finalDmg * 1.5);
 
         // --- ЗАЩИТА СЕТОВ (Свет, Огонь, Голем) ---
-        let actualDmg = finalDmg; // ⚡ Для лога
-
         if (target.iceGolem && !target.iceGolem.dead && Math.random() < 0.5) {
             const d = Math.max(1, Math.round(enemy.atk * (0.85 + Math.random() * 0.3)));
             target.iceGolem.hp = Math.max(0, target.iceGolem.hp - d);
@@ -1403,6 +1423,7 @@ function startEnemyTurnLoop(partyId) {
             party.status = 'finished';
             broadcastToParty(party, 'party_failed');
             clearInterval(party.enemyInterval);
+            if (party.regenInterval) clearInterval(party.regenInterval); // ⚡ Останавливаем регенерацию
         } else {
             checkWaveCleared(party); 
         }

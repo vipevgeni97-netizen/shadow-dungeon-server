@@ -733,6 +733,44 @@ socket.on('send_chat_message', async (data) => {
 
         const st = calcStats(p);
         const partyId = 'P_' + Date.now() + '_' + Math.floor(Math.random()*1000);
+           // ⚡ ЕСЛИ ЭТО ЗАКАЗ (БОСС 1 НА 1)
+        if (data.isBounty && data.quest) {
+            const q = data.quest;
+            parties[partyId] = {
+                id: partyId, leaderId: p.charId, leaderName: p.name,
+                members: [{ 
+                    id: p.charId, socketId: socket.id, name: p.name, 
+                    hp: p.hp, maxHp: st.hpMax, lvl: p.lvl, 
+                    cls: p.cls, race: p.race, stats: p.stats || {},
+                    equip: p.equip || {}, offline: false, dead: false
+                }],
+                status: 'in_progress', dungeonId: 0, difficulty: 'bronze',
+                currentStage: 0, wave: 0, 
+                enemies: [{
+                    id: Date.now() + Math.random(), name: q.m.n, icon: q.m.i,
+                    hp: 200 + (p.lvl * 50), maxHp: 200 + (p.lvl * 50), 
+                    atk: 15 + (p.lvl * 5), def: 2 + p.lvl, 
+                    lvl: p.lvl + 1, dead: false, boss: true, 
+                    gold: q.gold, xp: q.xp, count: 1
+                }], 
+                bossPhase: true, bossTurn: 0, healBoss: false, lootParticipants: [],
+                isBounty: true, bountyQuest: q 
+            };
+
+            const party = parties[partyId];
+            party.dungeonData = { name: 'Заказ: ' + q.m.n, icon: q.m.i, id: 0 };
+            
+            socket.join(partyId);
+            
+            // ⚡ Отправляем событие, которое клиент поймет как "личный бой"
+            socket.emit('bounty_started', { 
+                battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name } 
+            });
+            
+            startEnemyTurnLoop(partyId);
+            startRegenLoop(partyId);
+            return;
+        }
         
         parties[partyId] = {
             id: partyId, leaderId: p.charId, leaderName: p.name,

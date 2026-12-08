@@ -287,6 +287,59 @@ io.on('connection', (socket) => {
     });
 
     socket.on('set_char_id', (charId) => { socket.data.charId = charId; });
+    // ⚡ ПОЛУЧЕНИЕ ИСТОРИИ ЧАТА (Таверна или Аукцион)
+socket.on('get_chat_history', async (channel) => {
+    if (!supabase) return socket.emit('chat_history', { channel, messages: [] });
+    
+    const { data, error } = await supabase
+        .from('tavern_messages')
+        .select('*')
+        .eq('channel', channel)
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+    if (error) {
+        console.error('Ошибка загрузки чата:', error);
+        return socket.emit('chat_history', { channel, messages: [] });
+    }
+
+    const messages = (data || []).reverse();
+    socket.emit('chat_history', { channel, messages });
+});
+
+// ⚡ ОТПРАВКА СООБЩЕНИЯ В ЧАТ
+socket.on('send_chat_message', async (data) => {
+    const { channel, text } = data;
+    const charId = socket.data.charId;
+    const p = players[charId];
+    
+    if (!p || !text || !text.trim()) return;
+
+    if (channel === 'tavern') {
+        if (!p.materials) p.materials = {};
+        if (!p.materials.skull || p.materials.skull < 1) {
+            return socket.emit('toast', '❌ Недостаточно черепов! Нужен 1 💀.');
+        }
+        p.materials.skull -= 1;
+    } else if (channel === 'auction') {
+        if (p.silver < 5) {
+            return socket.emit('toast', '❌ Недостаточно серебра! Нужно 5 серебра.');
+        }
+        p.silver -= 5;
+    }
+
+    const msg = {
+        sender_name: p.name,
+        text: text.trim(),
+        channel: channel
+    };
+
+    if (supabase) await supabase.from('tavern_messages').insert([msg]);
+    
+    io.emit('new_chat_message', msg); 
+    socket.emit('player_state', publicState(p)); 
+    await savePlayer(p);
+});
 
     // ⚡ ИСПРАВЛЕННАЯ ЗАГРУЗКА ПЕРСОНАЖА
     socket.on('load_player', async (charId) => {

@@ -39,7 +39,7 @@ function applyFatigue(p) {
   return currentAtk;
 }
 
-let worldBoss = { active: false, hp: 0, maxHp: 0, endTime: 0, damageStats: {}, playersInFight: [], name: "Древний Ужас", icon: "️", atk: 500, def: 20 };
+let worldBoss = { active: false, hp: 0, maxHp: 0, endTime: 0, damageStats: {}, playersInFight: [], name: "Древний Ужас", icon: "👁️", atk: 500, def: 20 };
 let worldBossAttackInterval = null;
 
 // ================= ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ СОХРАНЕНИЯ =================
@@ -97,9 +97,9 @@ setInterval(async () => {
 // ================= МИРОВОЙ БОСС =================
 function spawnWorldBoss() {
   if (worldBoss.active) return;
-  worldBoss = { active: true, hp: 500000, maxHp: 500000, endTime: Date.now() + 20 * 60 * 1000, damageStats: {}, playersInFight: [], name: "Древний Ужас", icon: "️", atk: 500, def: 20 };
+  worldBoss = { active: true, hp: 500000, maxHp: 500000, endTime: Date.now() + 20 * 60 * 1000, damageStats: {}, playersInFight: [], name: "Древний Ужас", icon: "👁️", atk: 500, def: 20 };
   io.emit('world_boss_spawned', worldBoss);
-  console.log(' МИРОВОЙ БОСС ПОЯВИЛСЯ!');
+  console.log('👁️ МИРОВОЙ БОСС ПОЯВИЛСЯ!');
   if (worldBossAttackInterval) clearInterval(worldBossAttackInterval);
   worldBossAttackInterval = setInterval(() => {
     if (!worldBoss.active) { clearInterval(worldBossAttackInterval); return; }
@@ -204,6 +204,136 @@ function distributeLootServer(party) {
   });
   delete parties[party.id];
   if (supabase) supabase.from('active_parties').delete().eq('id', party.id).then();
+}
+
+// ================= ФУНКЦИИ БОЯ =================
+function broadcastToParty(party, event, data) {
+  if (!party || !party.id) return;
+  io.to(party.id).emit(event, data);
+}
+
+function partyWipe(party) {
+  if (!party) return;
+  party.status = 'finished';
+  if (party.enemyInterval) clearInterval(party.enemyInterval);
+  if (party.regenInterval) clearInterval(party.regenInterval);
+  broadcastToParty(party, 'party_failed');
+  delete parties[party.id];
+  if (supabase) supabase.from('active_parties').delete().eq('id', party.id).then();
+}
+
+function startEnemyTurnLoop(partyId) {
+  const party = parties[partyId];
+  if (!party) return;
+  if (party.enemyInterval) clearInterval(party.enemyInterval);
+  party.enemyInterval = setInterval(() => {
+    const p = parties[partyId];
+    if (!p || p.status !== 'in_progress' || !p.enemies) return;
+    const aliveEnemies = p.enemies.filter(e => e.hp > 0);
+    if (aliveEnemies.length === 0) return;
+    p.enemies.forEach(enemy => {
+      if (enemy.hp <= 0 || enemy.dead) return;
+      if (enemy.atk) {
+        const aliveMembers = p.members.filter(m => !m.dead && m.hp > 0);
+        if (aliveMembers.length > 0) {
+          const target = aliveMembers[Math.floor(Math.random() * aliveMembers.length)];
+          const st = calcStats(target);
+          let dmg = Math.max(1, Math.round(enemy.atk * (0.8 + Math.random() * 0.4) - st.def * 0.5));
+          if (enemy.isCrit && Math.random() < 0.2) dmg = Math.round(dmg * 1.5);
+          target.hp = Math.max(0, target.hp - dmg);
+          if (target.hp <= 0) target.dead = true;
+          broadcastToParty(p, 'player_hit', { targetId: target.id, newHp: target.hp, dmg, isDead: target.dead, attackerName: enemy.name });
+          if (p.members.every(m => m.dead)) partyWipe(p);
+        }
+      }
+    });
+    if (supabase) supabase.from('active_parties').upsert({ id: p.id, data: p }).then();
+  }, 3500);
+}
+
+function startRegenLoop(partyId) {
+  const party = parties[partyId];
+  if (!party) return;
+  if (party.regenInterval) clearInterval(party.regenInterval);
+  party.regenInterval = setInterval(() => {
+    const p = parties[partyId];
+    if (!p || p.status !== 'in_progress') { clearInterval(p?.regenInterval); return; }
+    p.members.forEach(m => {
+      if (m.dead || m.hp <= 0) return;
+      const st = calcStats(m);
+      const hpRegen = Math.floor(st.hpMax * 0.03);
+      const mpRegen = Math.floor(st.mpMax * 0.03);
+      m.hp = Math.min(st.hpMax, m.hp + hpRegen);
+      m.mp = Math.min(st.mpMax, m.mp + mpRegen);
+      const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
+      if (s) s.emit('player_state', publicState(players[m.id]));
+    });
+  }, 10000);
+}
+
+function checkWaveEnd(partyId) {
+  const party = parties[partyId];
+  if (!party) return;
+  const aliveEnemies = party.enemies.filter(e => e.hp > 0);
+  if (aliveEnemies.length > 0) return;
+
+  party.wave++;
+  if (party.wave > 3) {
+    if (!party.bossPhase) {
+      party.bossPhase = true;
+      party.bossTurn = 0;
+      const d = party.dungeonData;
+      const diff = DIFFS[party.difficulty] || DIFFS.bronze;
+      const lvl = d.reqLvl || 1;
+      const bossHp = Math.floor((1000 + lvl * 200) * diff.mult);
+      const bossAtk = Math.floor((30 + lvl * 10) * diff.mult);
+      const bossDef = Math.floor((10 + lvl * 2) * diff.mult);
+      const boss = { id: 'boss_' + Date.now(), name: d.boss || 'Босс', icon: '👑', hp: bossHp, maxHp: bossHp, atk: bossAtk, def: bossDef, lvl: lvl, dead: false, boss: true, isCrit: true };
+      party.enemies = [boss];
+      broadcastToParty(party, 'boss_spawned', { boss });
+    } else {
+      party.status = 'finished';
+      clearInterval(party.enemyInterval);
+      clearInterval(party.regenInterval);
+      const loot = generateFinalLoot(party);
+      party.loot = loot;
+      party.lootParticipants = party.members.map(m => m.id);
+      broadcastToParty(party, 'dungeon_finished', { loot });
+      setTimeout(() => distributeLootServer(party), 3000);
+    }
+  } else {
+    const d = party.dungeonData;
+    const wave = d.waves[party.wave - 1] || { count: 2, note: 'Волна' };
+    let newEnemies = [];
+    const diff = DIFFS[party.difficulty] || DIFFS.bronze;
+    for (let i = 0; i < wave.count; i++) {
+      const mobName = (d.monsters && d.monsters.length > 0) ? d.monsters[Math.floor(Math.random() * d.monsters.length)] : 'Монстр';
+      const hp = Math.floor((100 + d.reqLvl * 20) * diff.mult);
+      const atk = Math.floor((15 + d.reqLvl * 5) * diff.mult);
+      const def = Math.floor((5 + d.reqLvl * 1) * diff.mult);
+      newEnemies.push({ id: 'mob_' + Date.now() + '_' + i, name: mobName, icon: '👹', hp: hp, maxHp: hp, atk: atk, def: def, lvl: d.reqLvl, dead: false });
+    }
+    party.enemies = newEnemies;
+    broadcastToParty(party, 'wave_spawned', { wave: party.wave, note: wave.note, enemies: newEnemies });
+  }
+  if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
+}
+
+function spawnWave(party) {
+  if (!party) return;
+  const d = party.dungeonData;
+  const wave = d.waves[0] || { count: 2, note: 'Волна 1' };
+  let newEnemies = [];
+  const diff = DIFFS[party.difficulty] || DIFFS.bronze;
+  for (let i = 0; i < wave.count; i++) {
+    const mobName = (d.monsters && d.monsters.length > 0) ? d.monsters[Math.floor(Math.random() * d.monsters.length)] : 'Монстр';
+    const hp = Math.floor((100 + d.reqLvl * 20) * diff.mult);
+    const atk = Math.floor((15 + d.reqLvl * 5) * diff.mult);
+    const def = Math.floor((5 + d.reqLvl * 1) * diff.mult);
+    newEnemies.push({ id: 'mob_' + Date.now() + '_' + i, name: mobName, icon: '👹', hp: hp, maxHp: hp, atk: atk, def: def, lvl: d.reqLvl, dead: false });
+  }
+  party.enemies = newEnemies;
+  party.wave = 1;
 }
 
 // ================= СОКЕТЫ =================
@@ -608,7 +738,7 @@ io.on('connection', (socket) => {
     socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
   });
 
-  // --- АТАКА ИГРОКА (С УЧЕТОМ ВСЕХ СЕТОВ И УТОМЛЕНИЯ) ---
+  // --- АТАКА ИГРОКА (ПОЛНЫЙ КОД) ---
   socket.on('player_attack', (data) => {
     const charId = socket.data.charId || data.charId;
     const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
@@ -622,6 +752,7 @@ io.on('connection', (socket) => {
       return broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, isDead: false, attackerName: 'Промах!', dmg: 0, isCrit: false });
     }
     if (party.bossPhase && party.invuln && enemy.boss) return;
+    
     const p = players[charId];
     if (!p) return;
     let atkValue = applyFatigue(p);
@@ -632,11 +763,20 @@ io.on('connection', (socket) => {
     let dmg = Math.max(1, Math.round(baseDmg - enemyDef * 0.6));
     const isCrit = Math.random() < critValue;
     if (isCrit) dmg = Math.round(dmg * 1.7);
+    
     enemy.hp = Math.max(0, enemy.hp - dmg);
-    // ... (остальной код player_attack) ...
+    const isDead = enemy.hp <= 0;
+    if (isDead) enemy.dead = true;
+    
+    broadcastToParty(party, 'enemy_hit', { enemyId: enemy.id, newHp: enemy.hp, dmg, isCrit, attackerName: p.name, isDead });
+    
+    if (party.enemies.every(e => e.hp <= 0)) {
+      checkWaveEnd(party.id);
+    }
+    if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
   });
 
-  // ================= ⚡ ОБРАБОТЧИК УМЕНИЙ (ПЕРЕНЕСЁН СЮДА) =================
+  // ================= ⚡ ОБРАБОТЧИК УМЕНИЙ =================
   const handleSkillUse = async (data) => {
     const charId = socket.data.charId || data.charId;
     const S = players[charId];
@@ -693,7 +833,6 @@ io.on('connection', (socket) => {
       socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
     }
     else {
-      // ⚡ Ищем бой ТОЧНО ТАК ЖЕ, как player_attack — через parties
       const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
       let target = null;
 
@@ -729,8 +868,12 @@ io.on('connection', (socket) => {
           io.to(party.id).emit('enemy_hit', { enemyId: target.id, newHp: target.hp, dmg: totalDmg, isCrit: anyCrit, attackerName: S.name, isDead: target.hp <= 0, skillName: sk.name });
           socket.emit('toast', `✨ ${sk.name} наносит ${totalDmg} урона!`);
         }
+        
+        if (party.enemies.every(e => e.hp <= 0)) {
+            checkWaveEnd(party.id);
+        }
       } else {
-        socket.emit('toast', '❌ Противник не найден (бой не активен).');
+        socket.emit('toast', '❌ Противник не найден.');
       }
     }
 
@@ -741,6 +884,29 @@ io.on('connection', (socket) => {
   socket.on('intent:use_skill', handleSkillUse);
   socket.on('use_skill', handleSkillUse);
   // =========================================================================
+
+  socket.on('intent:leave_combat', async () => {
+    const charId = socket.data.charId;
+    
+    for (const pId in parties) {
+        const party = parties[pId];
+        if (party.members && party.members.some(m => m.id === charId)) {
+            if (party.status === 'in_progress') party.status = 'finished';
+            party.members = party.members.filter(m => m.id !== charId);
+            if (party.enemyInterval) clearInterval(party.enemyInterval);
+            if (party.members.length === 0) delete parties[pId];
+            
+            if (supabase) {
+                if (parties[pId]) {
+                    supabase.from('active_parties').upsert({ id: pId, data: parties[pId] }).then();
+                } else {
+                    supabase.from('active_parties').delete().eq('id', pId).then();
+                }
+            }
+        }
+    }
+    socket.emit('left_success'); 
+  });
 
 }); // Закрывающая скобка io.on('connection', ...)
 

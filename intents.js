@@ -21,7 +21,7 @@ function applyFatigue(S) {
     return currentAtk;
 }
 
-// ⚡ ФУНКЦИЯ ПРОВЕРКИ ПОВЫШЕНИЯ УРОВНЯ (Без calcStats, чтобы не было циклической ошибки)
+// ⚡ ФУНКЦИЯ ПРОВЕРКИ ПОВЫШЕНИЯ УРОВНЯ
 function checkLevelUp(S, socket) {
     let leveledUp = false;
     while (S.xp >= XP_NEED(S.lvl)) {
@@ -71,7 +71,6 @@ function addChainQuest(S, chain, stepIdx) {
     });
 }
 
-// ⚡ ПРАВИЛЬНЫЙ ДРОП ДЛЯ РАЗЛОМА
 const MONSTER_DROPS = [
   { name: 'Крыло монстра', icon: '🦇', img: 'wing.png', rar: 'rare', slot: 'misc', price: 50, lore: 'Жуткое доказательство победы над тварью из разлома.' },
   { name: 'Рог монстра', icon: '🦄', img: 'horn.png', rar: 'rare', slot: 'misc', price: 60, lore: 'Острый, как клинок. Из него можно сделать отличное оружие.' },
@@ -340,7 +339,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       S.silver += Math.floor(xp / 2); 
       S.totalGold = (S.totalGold || 0) + Math.floor(xp / 2);
       
-      // ⚡ ПРОВЕРКА УРОВНЯ ЗА МОБА
       checkLevelUp(S, socket);
       
       let dropMsg = '';
@@ -570,8 +568,22 @@ module.exports = function registerIntents(io, socket, ctx) {
           let target = null;
           let isRift = false;
 
-          // Ищем бой по всем возможным ключам
-          const battle = battles[data.partyId] || battles[myCharId] || battles[socket.id];
+          // ⚡ ПУЛЕНЕПРОБИВАЕМЫЙ ПОИСК БОЯ
+          let battle = battles[data.partyId] || battles[myCharId] || battles[socket.id];
+          
+          if (!battle) {
+              for (let k in battles) {
+                  if (battles[k].partyMembers && battles[k].partyMembers.some(m => m.id === myCharId)) {
+                      battle = battles[k];
+                      break;
+                  }
+                  if (battles[k].playerId === myCharId || k === myCharId) {
+                      battle = battles[k];
+                      break;
+                  }
+              }
+          }
+
           const roomId = data.partyId || myCharId || socket.id;
 
           if (activeRifts[myCharId] && !activeRifts[myCharId].mob.dead) {
@@ -599,7 +611,6 @@ module.exports = function registerIntents(io, socket, ctx) {
                      await handleRiftMobDeath(myCharId, activeRifts[myCharId]);
                   }
               } else {
-                  // ПОДДЕРЖКА МНОГОКРАТНЫХ УДАРОВ
                   const hits = sk.hits || 1;
                   let totalDmg = 0;
                   let anyCrit = false;
@@ -624,6 +635,8 @@ module.exports = function registerIntents(io, socket, ctx) {
                   }
                   socket.emit('toast', `✨ ${sk.name} наносит ${totalDmg} урона!`);
               }
+          } else {
+              socket.emit('toast', '❌ Ошибка: Противник не найден на сервере.');
           }
       }
 
@@ -631,7 +644,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('player_state', publicState(S));
   };
 
-  // ⚡ Слушаем оба варианта события на всякий случай!
   socket.on('intent:use_skill', handleSkillUse);
   socket.on('use_skill', handleSkillUse);
 

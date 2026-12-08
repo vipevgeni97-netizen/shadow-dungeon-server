@@ -406,15 +406,18 @@ module.exports = function registerIntents(io, socket, ctx) {
       activeRifts[charId] = state;
       const sendState = () => { socket.emit('rift_state', { mob: state.mob, killed: state.killed, num: state.num, nextAttack: state.nextAttack, nextSpawn: state.nextSpawn, playerHp: S.hp, playerMp: S.mp }); };
       sendState(); socket.emit('toast', '🌌 Вы вошли в разлом!');
+      
       state.timer = setInterval(async () => {
           const s = players[charId];
           if (!s || !activeRifts[charId] || s.hp <= 0) { clearInterval(activeRifts[charId]?.timer); clearInterval(activeRifts[charId]?.spawnTimer); delete activeRifts[charId]; return; }
           const mob = activeRifts[charId].mob;
           if (!mob.dead) {
               const st = calcStats(s); const dmg = Math.max(1, Math.round(mob.atk * (0.85 + Math.random() * 0.3) - st.def * 0.55));
-s.hp = Math.max(0, s.hp - dmg);
-// ⚡ Отправляем обновленное HP игрока и актуальное HP моба
-socket.emit('rift_monster_hit', { dmg, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
+              s.hp = Math.max(0, s.hp - dmg);
+              
+              // ⚡ ИСПРАВЛЕНО: убраны target, S, sk, которых тут не было
+              socket.emit('rift_monster_hit', { dmg, mobName: mob.name, playerHp: s.hp, mobHp: mob.hp, maxHp: mob.hpMax });
+
               if (s.hp <= 0) {
                   clearInterval(activeRifts[charId].timer); clearInterval(activeRifts[charId].spawnTimer);
                   s.silver = Math.max(0, s.silver - Math.floor(s.silver * 0.05)); s.riftBest = Math.max(s.riftBest || 0, activeRifts[charId].killed);
@@ -443,7 +446,8 @@ socket.emit('rift_monster_hit', { dmg, mobName: target.name, mobHp: target.hp, m
       if (isCrit) dmg = Math.round(dmg * 1.7);
       
       mob.hp = Math.max(0, mob.hp - dmg); 
-      socket.emit('rift_monster_hit', { dmg, isCrit, mobName: mob.name, mobHp: mob.hp, attacker: S.name });
+      // ⚡ ИСПРАВЛЕНО: добавлен maxHp
+      socket.emit('rift_monster_hit', { dmg, isCrit, mobName: mob.name, mobHp: mob.hp, maxHp: mob.hpMax, attacker: S.name });
       
       if (mob.hp <= 0) { mob.dead = true; await handleRiftMobDeath(charId, rift); await savePlayer(S); }
   });
@@ -561,7 +565,8 @@ socket.emit('rift_monster_hit', { dmg, mobName: target.name, mobHp: target.hp, m
               if (sk.aoe) {
                   let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
                   target.hp = Math.max(0, target.hp - dmg);
-                  socket.emit('rift_monster_hit', { dmg, mobName: target.name, mobHp: target.hp, attacker: S.name, skillName: sk.name });
+                  // ⚡ ИСПРАВЛЕНО: добавлен maxHp
+                  socket.emit('rift_monster_hit', { dmg, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
                   
                   if (target.hp <= 0) {
                       target.dead = true;
@@ -580,7 +585,8 @@ socket.emit('rift_monster_hit', { dmg, mobName: target.name, mobHp: target.hp, m
                   }
 
                   target.hp = Math.max(0, target.hp - totalDmg);
-                  socket.emit('rift_monster_hit', { dmg: totalDmg, isCrit: anyCrit, mobName: target.name, mobHp: target.hp, attacker: S.name, skillName: sk.name });
+                  // ⚡ ИСПРАВЛЕНО: добавлен maxHp
+                  socket.emit('rift_monster_hit', { dmg: totalDmg, isCrit: anyCrit, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
                   
                   if (target.hp <= 0) { 
                       target.dead = true; 

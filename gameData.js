@@ -281,6 +281,64 @@ function calcStats(p) {
     return { hpMax: hpMax, mpMax: b.mpMax + g.mpB, atk: atk, def: def, crit: Math.min(1, b.crit + g.crit) };
 }
 
+// ⚡ ДОБАВЛЕНА ФУНКЦИЯ БОНУСОВ СЕТОВ (КОТОРОЙ НЕ ХВАТАЛО)
+function getSetBonus(equip, adjName) {
+    if (!equip) return { count: 0, bonus: 0 };
+    let count = 0;
+    let totalBonus = 0;
+    const slots = ['weapon', 'armor', 'amulet'];
+
+    for (const slot of slots) {
+        const it = equip[slot];
+        if (it && it.adj === adjName) {
+            count++;
+            // Логика бонусов (совпадает с клиентским sets.js)
+            if (adjName === 'Тёмный') {
+                if (it.rar === 'grey' || it.rar === 'common') totalBonus += 0.03;
+                else if (it.rar === 'improved') totalBonus += 0.05;
+                else if (it.rar === 'rare') totalBonus += 0.08;
+                else if (it.rar === 'unique') totalBonus += 0.11;
+                else if (it.rar === 'legend') totalBonus += 0.15;
+            } else if (adjName === 'Светлый') {
+                if (it.rar === 'grey' || it.rar === 'common') totalBonus += 0.03;
+                else if (it.rar === 'improved') totalBonus += 0.05;
+                else if (it.rar === 'rare') totalBonus += 0.08;
+                else if (it.rar === 'unique') totalBonus += 0.11;
+                else if (it.rar === 'legend') totalBonus += 0.15;
+            } else if (adjName === 'Кровавый') {
+                if (it.rar === 'grey' || it.rar === 'common') totalBonus += 0.01;
+                else if (it.rar === 'improved') totalBonus += 0.02;
+                else if (it.rar === 'rare') totalBonus += 0.03;
+                else if (it.rar === 'unique') totalBonus += 0.04;
+                else if (it.rar === 'legend') totalBonus += 0.05;
+            } else if (adjName === 'Ледяной') {
+                if (it.rar === 'grey' || it.rar === 'common') totalBonus += 3;
+                else if (it.rar === 'improved') totalBonus += 5;
+                else if (it.rar === 'rare') totalBonus += 8;
+                else if (it.rar === 'unique') totalBonus += 11;
+                else if (it.rar === 'legend') totalBonus += 15;
+            } else if (adjName === 'Огненный') {
+                if (it.rar === 'grey' || it.rar === 'common') totalBonus += 0.10;
+                else if (it.rar === 'improved') totalBonus += 0.13;
+                else if (it.rar === 'rare') totalBonus += 0.16;
+                else if (it.rar === 'unique') totalBonus += 0.19;
+                else if (it.rar === 'legend') totalBonus += 0.23;
+            } else if (adjName === 'Грозовой') {
+                if (it.rar === 'grey' || it.rar === 'common') totalBonus += 0.10;
+                else if (it.rar === 'improved') totalBonus += 0.12;
+                else if (it.rar === 'rare') totalBonus += 0.14;
+                else if (it.rar === 'unique') totalBonus += 0.16;
+                else if (it.rar === 'legend') totalBonus += 0.18;
+            }
+        }
+    }
+    // Бонус активируется только если надето 3 и более предметов
+    if (count >= 3) {
+        return { count, bonus: totalBonus };
+    }
+    return { count, bonus: 0 };
+}
+
 // Экспорт для сервера
 module.exports = { 
     RACES,
@@ -288,6 +346,7 @@ module.exports = {
     DUNGEONS, 
     genItem,
     calcStats, 
+    getSetBonus, // ⚡ Экспортируем функцию
     TUTORIAL_STEPS,
     QUEST_MOBS,
     QUEST_BOSSES,

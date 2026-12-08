@@ -415,7 +415,7 @@ module.exports = function registerIntents(io, socket, ctx) {
               const st = calcStats(s); const dmg = Math.max(1, Math.round(mob.atk * (0.85 + Math.random() * 0.3) - st.def * 0.55));
               s.hp = Math.max(0, s.hp - dmg);
               
-              // ⚡ ИСПРАВЛЕНО: убраны target, S, sk, которых тут не было
+              // ⚡ ИСПРАВЛЕНО: убраны несуществующие переменные target, S, sk
               socket.emit('rift_monster_hit', { dmg, mobName: mob.name, playerHp: s.hp, mobHp: mob.hp, maxHp: mob.hpMax });
 
               if (s.hp <= 0) {

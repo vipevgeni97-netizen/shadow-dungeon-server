@@ -819,7 +819,7 @@ io.on('connection', (socket) => {
     });
 
     // --- СКИЛЛЫ (С УЧЕТОМ ВСЕХ СЕТОВ) ---
-    socket.on('use_skill', (data) => {
+    socket.on('use_skill', async (data) => { // ⚡ СДЕЛАЛИ ASYNC ДЛЯ ЗАГРУЗКИ ИГРОКА
         const charId = socket.data.charId || data.charId;
         const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
         if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
@@ -827,15 +827,32 @@ io.on('connection', (socket) => {
         const attacker = party.members.find(m => m.id === charId);
         if (!attacker || attacker.dead) return;
 
-        const p = players[charId];
+        let p = players[charId]; // ⚡ ИСПОЛЬЗУЕМ LET
+        if (!p && supabase) {
+            // Если сервер перезагрузился, достаем игрока из базы
+            const { data: dbData } = await supabase.from('players').select('*').eq('char_id', charId).single();
+            if (dbData && dbData.data) { p = dbData.data; players[charId] = p; }
+        }
         if (!p) return;
 
-        const st = calcStats(p); // ⚡ Берем статы из памяти игрока
+        const st = calcStats(p); 
         const classData = CLASSES[attacker.cls];
         if (!classData) return;
         const sk = classData.skills.find(s => s.id === data.skillId);
         if (!sk) return;
+
+        // ⚡ СПИСЫВАЕМ МАНУ И СТАВИМ КД (КАК В РАЗЛОМЕ)
+        if (!p.skillCooldowns) p.skillCooldowns = {};
+        if (p.skillCooldowns[sk.id] > Date.now()) return;
+        if (p.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
         
+        p.mp -= sk.cost;
+        if (sk.type === 'buff') p.skillCooldowns[sk.id] = Date.now() + 80000;
+        else if (sk.cd) p.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000);
+        
+        // Сохраняем ману на клиент
+        socket.emit('player_state', publicState(p));
+
         // 1. ЛЕЧЕНИЕ
         if (sk.heal || sk.type === 'massheal') {
             const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));

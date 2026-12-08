@@ -1238,7 +1238,8 @@ function startEnemyTurnLoop(partyId) {
                     p.hp = m.hp; 
                     p.mp = Math.min(st.mpMax, p.mp + regenMp);
                     
-                    if (regenHp > 0) {
+                    // ⚡ ВСЕГДА отправляем обновление, если есть реген
+                    if (regenHp > 0 || regenMp > 0) {
                         const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
                         if (s) s.emit('player_state', publicState(p));
                     }
@@ -1329,7 +1330,7 @@ function startEnemyTurnLoop(partyId) {
             if (party.bossTurn % 7 === 0) isMassive = true;
         }
 
-        // ⚡ ИСПРАВЛЕНИЕ УРОНА МОБОВ (Берутся реальные статы игрока)
+        // ⚡ СИНХРОНИЗАЦИЯ HP И РАСЧЕТ УРОНА
         const realPlayer = players[target.id];
         const targetStats = realPlayer ? calcStats(realPlayer) : { def: 0 };
         
@@ -1339,6 +1340,8 @@ function startEnemyTurnLoop(partyId) {
         if (isMassive) finalDmg = Math.floor(finalDmg * 1.5);
 
         // --- ЗАЩИТА СЕТОВ (Свет, Огонь, Голем) ---
+        let actualDmg = finalDmg; // ⚡ Для лога
+
         if (target.iceGolem && !target.iceGolem.dead && Math.random() < 0.5) {
             const d = Math.max(1, Math.round(enemy.atk * (0.85 + Math.random() * 0.3)));
             target.iceGolem.hp = Math.max(0, target.iceGolem.hp - d);
@@ -1365,15 +1368,24 @@ function startEnemyTurnLoop(partyId) {
             }
         }
 
+        // ⚡ ОТНИМАЕМ HP У ПРАВИЛЬНОГО ОБЪЕКТА
         target.hp = Math.max(0, target.hp - finalDmg);
         if (target.hp === 0) target.dead = true;
 
+        // ⚡ СИНХРОНИЗИРУЕМ С ПАМЯТЬЮ ИГРОКА
+        if (realPlayer) {
+            realPlayer.hp = target.hp;
+            const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === target.id);
+            if (s) s.emit('player_state', publicState(realPlayer));
+        }
+
+        // ⚡ ЛОГ С ПРАВИЛЬНЫМ УРОНОМ
         broadcastToParty(party, 'player_hit', { 
             targetId: String(target.id), 
             newHp: Number(target.hp) || 0, 
             isDead: !!target.dead, 
             attackerName: String(enemy.name), 
-            dmg: finalDmg, 
+            dmg: finalDmg, // ⚡ Отправляем реальный урон
             isMassive: !!isMassive
         });
 

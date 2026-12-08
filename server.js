@@ -741,15 +741,18 @@ io.on('connection', (socket) => {
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
         const p = players[charId]; 
+        if (!p) return; // Защита от пустого игрока
         
         // ⚡ ПРИМЕНЯЕМ УТОМЛЕНИЕ
-        let atkValue = p ? applyFatigue(p) : 10; 
-        let critValue = p ? calcStats(p).crit : 0.05;
+        let atkValue = applyFatigue(p); 
+        let critValue = calcStats(p).crit;
 
         if (attacker.buffAtk) atkValue += attacker.buffAtk;
 
         let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
-        let dmg = Math.max(1, Math.round(baseDmg - enemy.def * 0.5)); // Немного уменьшил влияние дефа
+        // ⚡ ЗАЩИТА МОБА НЕ МОЖЕТ БЫТЬ МЕНЬШЕ 0
+        let enemyDef = enemy.def || 0;
+        let dmg = Math.max(1, Math.round(baseDmg - enemyDef * 0.5)); 
 
         const isCrit = Math.random() < critValue; 
         if (isCrit) dmg = Math.floor(dmg * 1.7);
@@ -787,7 +790,7 @@ io.on('connection', (socket) => {
 
         // Сет Льда (Голем)
         if (attacker.iceGolem && !attacker.iceGolem.dead) {
-            const gDmg = Math.max(1, Math.round(attacker.iceGolem.atk * (0.8 + Math.random() * 0.4) - enemy.def * 0.3));
+            const gDmg = Math.max(1, Math.round(attacker.iceGolem.atk * (0.8 + Math.random() * 0.4) - (enemy.def || 0) * 0.3));
             enemy.hp = Math.max(0, enemy.hp - gDmg);
             broadcastToParty(party, 'system_msg', { text: `🗿 Ледяной Голем наносит ${gDmg} урона!` });
         }
@@ -824,7 +827,10 @@ io.on('connection', (socket) => {
         const attacker = party.members.find(m => m.id === charId);
         if (!attacker || attacker.dead) return;
 
-        const st = calcStats(attacker);
+        const p = players[charId];
+        if (!p) return;
+
+        const st = calcStats(p); // ⚡ Берем статы из памяти игрока
         const classData = CLASSES[attacker.cls];
         if (!classData) return;
         const sk = classData.skills.find(s => s.id === data.skillId);
@@ -864,7 +870,7 @@ io.on('connection', (socket) => {
             
             party.enemies.forEach(enemy => {
                 if (enemy.hp > 0) {
-                    let finalDmg = Math.max(1, Math.round((st.atk * mult) - enemy.def * 0.5));
+                    let finalDmg = Math.max(1, Math.round((st.atk * mult) - (enemy.def || 0) * 0.5));
                     enemy.hp = Math.max(0, enemy.hp - finalDmg);
                     broadcastToParty(party, 'enemy_hit', { 
                         enemyId: String(enemy.id), newHp: enemy.hp, isDead: enemy.hp <= 0, 
@@ -893,7 +899,7 @@ io.on('connection', (socket) => {
         let mult = sk.mult || 1.0;
         let hits = sk.hits || 1;
         let baseDmg = st.atk * mult * hits;
-        let finalDmg = Math.max(1, Math.round(baseDmg - enemy.def * 0.5));
+        let finalDmg = Math.max(1, Math.round(baseDmg - (enemy.def || 0) * 0.5));
 
         enemy.hp = Math.max(0, enemy.hp - finalDmg);
 
@@ -1285,9 +1291,12 @@ function startEnemyTurnLoop(partyId) {
             if (party.bossTurn % 7 === 0) isMassive = true;
         }
 
-        const targetStats = calcStats(target);
+        // ⚡ ИСПРАВЛЕНИЕ УРОНА МОБОВ (Берутся реальные статы игрока)
+        const realPlayer = players[target.id];
+        const targetStats = realPlayer ? calcStats(realPlayer) : { def: 0 };
+        
         let baseDmg = enemy.atk * (0.8 + Math.random() * 0.4);
-        let finalDmg = Math.max(1, Math.round(baseDmg - targetStats.def)); 
+        let finalDmg = Math.max(1, Math.round(baseDmg - targetStats.def * 0.5)); 
         
         if (isMassive) finalDmg = Math.floor(finalDmg * 1.5);
 

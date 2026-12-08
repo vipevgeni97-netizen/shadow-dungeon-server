@@ -318,12 +318,19 @@ function checkWaveEnd(partyId) {
     const wave = d.waves[party.wave - 1] || { count: 2, note: 'Волна' };
     let newEnemies = [];
     const diff = DIFFS[party.difficulty] || DIFFS.bronze;
+    const fallbackMobs = ['Гниющий паук', 'Скелет-разведчик', 'Пещерная жаба', 'Зомби', 'Гоблин'];
+    const fallbackIcons = ['🕷️', '💀', '🐸', '🧟', '👺'];
+
     for (let i = 0; i < wave.count; i++) {
-      const mobName = (d.monsters && d.monsters.length > 0) ? d.monsters[Math.floor(Math.random() * d.monsters.length)] : 'Монстр';
+      const hasMonsters = d.monsters && d.monsters.length > 0;
+      const mobName = hasMonsters ? d.monsters[Math.floor(Math.random() * d.monsters.length)] : fallbackMobs[Math.floor(Math.random() * fallbackMobs.length)];
+      const mobIcon = hasMonsters ? '👹' : fallbackIcons[Math.floor(Math.random() * fallbackIcons.length)];
+      
       const hp = Math.floor((100 + d.reqLvl * 20) * diff.mult);
       const atk = Math.floor((15 + d.reqLvl * 5) * diff.mult);
       const def = Math.floor((5 + d.reqLvl * 1) * diff.mult);
-      newEnemies.push({ id: 'mob_' + Date.now() + '_' + i, name: mobName, icon: '👹', hp: hp, maxHp: hp, atk: atk, def: def, lvl: d.reqLvl, dead: false });
+      
+      newEnemies.push({ id: 'mob_' + Date.now() + '_' + i, name: mobName, icon: mobIcon, hp: hp, maxHp: hp, atk: atk, def: def, lvl: d.reqLvl, dead: false });
     }
     party.enemies = newEnemies;
     broadcastToParty(party, 'wave_spawned', { wave: party.wave, note: wave.note, enemies: newEnemies });
@@ -337,12 +344,20 @@ function spawnWave(party) {
   const wave = d.waves[0] || { count: 2, note: 'Волна 1' };
   let newEnemies = [];
   const diff = DIFFS[party.difficulty] || DIFFS.bronze;
+  
+  const fallbackMobs = ['Гниющий паук', 'Скелет-разведчик', 'Пещерная жаба', 'Зомби', 'Гоблин'];
+  const fallbackIcons = ['🕷️', '💀', '🐸', '🧟', '👺'];
+
   for (let i = 0; i < wave.count; i++) {
-    const mobName = (d.monsters && d.monsters.length > 0) ? d.monsters[Math.floor(Math.random() * d.monsters.length)] : 'Монстр';
+    const hasMonsters = d.monsters && d.monsters.length > 0;
+    const mobName = hasMonsters ? d.monsters[Math.floor(Math.random() * d.monsters.length)] : fallbackMobs[Math.floor(Math.random() * fallbackMobs.length)];
+    const mobIcon = hasMonsters ? '👹' : fallbackIcons[Math.floor(Math.random() * fallbackIcons.length)];
+
     const hp = Math.floor((100 + d.reqLvl * 20) * diff.mult);
     const atk = Math.floor((15 + d.reqLvl * 5) * diff.mult);
     const def = Math.floor((5 + d.reqLvl * 1) * diff.mult);
-    newEnemies.push({ id: 'mob_' + Date.now() + '_' + i, name: mobName, icon: '👹', hp: hp, maxHp: hp, atk: atk, def: def, lvl: d.reqLvl, dead: false });
+    
+    newEnemies.push({ id: 'mob_' + Date.now() + '_' + i, name: mobName, icon: mobIcon, hp: hp, maxHp: hp, atk: atk, def: def, lvl: d.reqLvl, dead: false });
   }
   party.enemies = newEnemies;
   party.wave = 1;
@@ -698,7 +713,10 @@ io.on('connection', (socket) => {
     const partyId = 'P_' + Date.now() + '_' + Math.floor(Math.random()*1000);
     parties[partyId] = { id: partyId, leaderId: p.charId, leaderName: p.name, members: [{ id: p.charId, socketId: socket.id, name: p.name, hp: p.hp, maxHp: st.hpMax, lvl: p.lvl, cls: p.cls, race: p.race, stats: p.stats || {}, equip: p.equip || {}, offline: false, dead: false }], status: 'in_progress', dungeonId: data.dungeonId, difficulty: data.difficulty || 'bronze', currentStage: 0, wave: 0, enemies: [], bossPhase: false, bossTurn: 0, healBoss: false, lootParticipants: [] };
     const party = parties[partyId];
-    party.dungeonData = DUNGEONS.find(d => d.id === party.dungeonId) || DUNGEONS[0];
+    
+    // ⚡ ИСПРАВЛЕНО: используем == вместо ===, чтобы не было ошибки с типами данных (строка/число)
+    party.dungeonData = DUNGEONS.find(d => d.id == party.dungeonId) || DUNGEONS[0];
+    
     socket.join(partyId);
     spawnWave(party);
     socket.emit('dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name, wave: 1 } });
@@ -714,7 +732,10 @@ io.on('connection', (socket) => {
     party.wave = 0;
     party.bossPhase = false;
     party.bossTurn = 0;
-    party.dungeonData = DUNGEONS.find(d => d.id === party.dungeonId) || DUNGEONS[0];
+    
+    // ⚡ ИСПРАВЛЕНО: используем == вместо ===
+    party.dungeonData = DUNGEONS.find(d => d.id == party.dungeonId) || DUNGEONS[0];
+    
     party.healBoss = false;
     party.lootParticipants = [];
     party.members.forEach(m => {

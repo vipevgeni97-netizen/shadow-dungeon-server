@@ -509,7 +509,7 @@ module.exports = function registerIntents(io, socket, ctx) {
   });
 
   // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ =================
-  socket.on('intent:use_skill', async (data) => {
+  const handleSkillUse = async (data) => {
       const myCharId = data.charId || socket.data.charId;
       const S = players[myCharId];
       if (!S) return;
@@ -570,7 +570,7 @@ module.exports = function registerIntents(io, socket, ctx) {
           let target = null;
           let isRift = false;
 
-          // ⚡ ИСПРАВЛЕНИЕ: Ищем бой во всех возможных вариациях
+          // Ищем бой по всем возможным ключам
           const battle = battles[data.partyId] || battles[myCharId] || battles[socket.id];
           const roomId = data.partyId || myCharId || socket.id;
 
@@ -599,7 +599,7 @@ module.exports = function registerIntents(io, socket, ctx) {
                      await handleRiftMobDeath(myCharId, activeRifts[myCharId]);
                   }
               } else {
-                  // ⚡ ПОДДЕРЖКА МНОГОКРАТНЫХ УДАРОВ
+                  // ПОДДЕРЖКА МНОГОКРАТНЫХ УДАРОВ
                   const hits = sk.hits || 1;
                   let totalDmg = 0;
                   let anyCrit = false;
@@ -629,34 +629,24 @@ module.exports = function registerIntents(io, socket, ctx) {
 
       await savePlayer(S);
       socket.emit('player_state', publicState(S));
-  });
+  };
+
+  // ⚡ Слушаем оба варианта события на всякий случай!
+  socket.on('intent:use_skill', handleSkillUse);
+  socket.on('use_skill', handleSkillUse);
 
   // ================= ВЫХОД ИЗ БОЯ =================
   socket.on('intent:leave_combat', async () => {
     const charId = socket.data.charId;
     
-    // Ищем группу, в которой состоит игрок
     for (const pId in parties) {
         const party = parties[pId];
         if (party.members && party.members.some(m => m.id === charId)) {
-            
-            // Если бой идет, завершаем его
-            if (party.status === 'in_progress') {
-                party.status = 'finished';
-                // Если хочешь, чтобы группа проиграла, можно вызвать io.to(party.id).emit('party_failed');
-            }
-            
-            // Удаляем игрока из группы
+            if (party.status === 'in_progress') party.status = 'finished';
             party.members = party.members.filter(m => m.id !== charId);
-            
             if (party.enemyInterval) clearInterval(party.enemyInterval);
+            if (party.members.length === 0) delete parties[pId];
             
-            // Если группа пуста, удаляем её
-            if (party.members.length === 0) {
-                delete parties[pId];
-            }
-            
-            // Синхронизируем с БД
             if (supabase) {
                 if (parties[pId]) {
                     supabase.from('active_parties').upsert({ id: pId, data: parties[pId] }).then();
@@ -666,8 +656,6 @@ module.exports = function registerIntents(io, socket, ctx) {
             }
         }
     }
-    
-    // Отправляем клиенту подтверждение
     socket.emit('left_success'); 
   });
 

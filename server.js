@@ -1208,6 +1208,27 @@ function startEnemyTurnLoop(partyId) {
     party.enemyInterval = setInterval(() => {
         if (party.status !== 'in_progress') { clearInterval(party.enemyInterval); return; }
 
+        // ⚡ РЕГЕНЕРАЦИЯ ИГРОКОВ (каждые 4 секунды)
+        party.members.forEach(m => {
+            if (!m.dead && m.hp > 0) {
+                const p = players[m.id];
+                if (p) {
+                    const st = calcStats(p);
+                    const regenHp = Math.floor(st.hpMax * 0.02);
+                    const regenMp = Math.floor(st.mpMax * 0.02);
+                    
+                    m.hp = Math.min(st.hpMax, m.hp + regenHp);
+                    p.hp = m.hp; 
+                    p.mp = Math.min(st.mpMax, p.mp + regenMp);
+                    
+                    if (regenHp > 0) {
+                        const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
+                        if (s) s.emit('player_state', publicState(p));
+                    }
+                }
+            }
+        });
+
         const aliveEnemies = party.enemies.filter(e => e.hp > 0);
         const alivePlayers = party.members.filter(m => !m.dead && m.hp > 0);
 

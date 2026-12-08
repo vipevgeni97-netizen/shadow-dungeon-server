@@ -1,8 +1,19 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-// ⚡ ИСПРАВЛЕНИЕ: Добавлен DIFFS в импорт
-const { DUNGEONS, DIFFS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES } = require('./gameData.js');
+
+// ⚡ Импортируем всё, что нужно
+const gameData = require('./gameData.js');
+const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES } = gameData;
+
+// ⚡ ФИКС ОШИБКИ "Cannot read properties of undefined (reading 'bronze')"
+// Если в gameData.js нет DIFFS, мы создаем его прямо здесь
+const DIFFS = gameData.DIFFS || {
+  bronze: { name: 'Бронза', mult: 1, color: '#cd7f32', gold: 1, xp: 1 },
+  silver: { name: 'Серебро', mult: 1.5, color: '#c0c0c0', gold: 1.5, xp: 1.5 },
+  gold: { name: 'Золото', mult: 2, color: '#ffd700', gold: 2, xp: 2 }
+};
+
 const { createClient } = require('@supabase/supabase-js');
 const registerIntents = require('./intents.js');
 const { publicState } = require('./playerState.js');
@@ -325,7 +336,7 @@ function spawnWave(party) {
   const d = party.dungeonData;
   const wave = d.waves[0] || { count: 2, note: 'Волна 1' };
   let newEnemies = [];
-  const diff = DIFFS[party.difficulty] || DIFFS.bronze; // Теперь DIFFS импортирован
+  const diff = DIFFS[party.difficulty] || DIFFS.bronze;
   for (let i = 0; i < wave.count; i++) {
     const mobName = (d.monsters && d.monsters.length > 0) ? d.monsters[Math.floor(Math.random() * d.monsters.length)] : 'Монстр';
     const hp = Math.floor((100 + d.reqLvl * 20) * diff.mult);

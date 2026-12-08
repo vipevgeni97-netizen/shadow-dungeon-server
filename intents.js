@@ -510,8 +510,8 @@ module.exports = function registerIntents(io, socket, ctx) {
 
   // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ =================
   socket.on('intent:use_skill', async (data) => {
-      const charId = socket.data.charId;
-      const S = players[charId];
+      const myCharId = data.charId || socket.data.charId;
+      const S = players[myCharId];
       if (!S) return;
 
       const sk = CLASSES[S.cls].skills.find(s => s.id === data.skillId);
@@ -570,11 +570,14 @@ module.exports = function registerIntents(io, socket, ctx) {
           let target = null;
           let isRift = false;
 
-          if (activeRifts[charId] && !activeRifts[charId].mob.dead) {
-              target = activeRifts[charId].mob;
+          // ⚡ ИСПРАВЛЕНИЕ: Ищем бой во всех возможных вариациях
+          const battle = battles[data.partyId] || battles[myCharId] || battles[socket.id];
+          const roomId = data.partyId || myCharId || socket.id;
+
+          if (activeRifts[myCharId] && !activeRifts[myCharId].mob.dead) {
+              target = activeRifts[myCharId].mob;
               isRift = true;
-          } else if (data.partyId && battles[data.partyId]) {
-              const battle = battles[data.partyId];
+          } else if (battle) {
               target = battle.foes[data.targetIdx];
               if (!target || target.hp <= 0) {
                   target = battle.foes.find(f => f.hp > 0);
@@ -583,21 +586,20 @@ module.exports = function registerIntents(io, socket, ctx) {
 
           if (target) {
               if (sk.aoe) {
-                  let targets = isRift ? [activeRifts[charId].mob] : battles[data.partyId].foes.filter(f => f.hp > 0);
+                  let targets = isRift ? [activeRifts[myCharId].mob] : battle.foes.filter(f => f.hp > 0);
                   targets.forEach(t => {
                       let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - t.def * 0.6));
                       t.hp = Math.max(0, t.hp - dmg);
-                      // ⚡ ДОБАВЛЕНО skillName ДЛЯ AOE
                       if (isRift) socket.emit('rift_monster_hit', { dmg, mobName: t.name, mobHp: t.hp, attacker: S.name, skillName: sk.name });
-                      else io.to(data.partyId).emit('enemy_hit', { enemyId: t.id, newHp: t.hp, dmg, attackerName: S.name, isDead: t.hp <= 0, skillName: sk.name });
+                      else io.to(roomId).emit('enemy_hit', { enemyId: t.id, newHp: t.hp, dmg, attackerName: S.name, isDead: t.hp <= 0, skillName: sk.name });
                   });
                   socket.emit('toast', `💫 ${sk.name} наносит урон всем врагам!`);
-                  if (isRift && activeRifts[charId].mob.hp <= 0) {
-                     activeRifts[charId].mob.dead = true;
-                     await handleRiftMobDeath(charId, activeRifts[charId]);
+                  if (isRift && activeRifts[myCharId].mob.hp <= 0) {
+                     activeRifts[myCharId].mob.dead = true;
+                     await handleRiftMobDeath(myCharId, activeRifts[myCharId]);
                   }
               } else {
-                  // ⚡ ПОДДЕРЖКА МНОГОКРАТНЫХ УДАРОВ (например, "Двойной выстрел")
+                  // ⚡ ПОДДЕРЖКА МНОГОКРАТНЫХ УДАРОВ
                   const hits = sk.hits || 1;
                   let totalDmg = 0;
                   let anyCrit = false;
@@ -615,12 +617,10 @@ module.exports = function registerIntents(io, socket, ctx) {
                   target.hp = Math.max(0, target.hp - totalDmg);
 
                   if (isRift) {
-                      // ⚡ ДОБАВЛЕНО skillName ДЛЯ РАЗЛОМА
                       socket.emit('rift_monster_hit', { dmg: totalDmg, isCrit: anyCrit, mobName: target.name, mobHp: target.hp, attacker: S.name, skillName: sk.name });
-                      if (target.hp <= 0) { target.dead = true; await handleRiftMobDeath(charId, activeRifts[charId]); }
+                      if (target.hp <= 0) { target.dead = true; await handleRiftMobDeath(myCharId, activeRifts[myCharId]); }
                   } else {
-                      // ⚡ ДОБАВЛЕНО skillName ДЛЯ БОЯ
-                      io.to(data.partyId).emit('enemy_hit', { enemyId: target.id, newHp: target.hp, dmg: totalDmg, isCrit: anyCrit, attackerName: S.name, isDead: target.hp <= 0, skillName: sk.name });
+                      io.to(roomId).emit('enemy_hit', { enemyId: target.id, newHp: target.hp, dmg: totalDmg, isCrit: anyCrit, attackerName: S.name, isDead: target.hp <= 0, skillName: sk.name });
                   }
                   socket.emit('toast', `✨ ${sk.name} наносит ${totalDmg} урона!`);
               }

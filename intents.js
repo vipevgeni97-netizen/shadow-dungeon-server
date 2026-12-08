@@ -71,6 +71,7 @@ function addChainQuest(S, chain, stepIdx) {
     });
 }
 
+// ⚡ ПРАВИЛЬНЫЙ ДРОП ДЛЯ РАЗЛОМА
 const MONSTER_DROPS = [
   { name: 'Крыло монстра', icon: '🦇', img: 'wing.png', rar: 'rare', slot: 'misc', price: 50, lore: 'Жуткое доказательство победы над тварью из разлома.' },
   { name: 'Рог монстра', icon: '🦄', img: 'horn.png', rar: 'rare', slot: 'misc', price: 60, lore: 'Острый, как клинок. Из него можно сделать отличное оружие.' },
@@ -366,9 +367,7 @@ module.exports = function registerIntents(io, socket, ctx) {
               if (q.progress >= q.need) {
                   S.silver += q.gold; S.totalGold += q.gold;
                   S.xp += q.xp; 
-                  
                   checkLevelUp(S, socket);
-                  
                   if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
                       const step = TUTORIAL_STEPS[S.tutorial.step];
                       if (step && step.id === 'bounty') {
@@ -377,7 +376,6 @@ module.exports = function registerIntents(io, socket, ctx) {
                           S.tutorial.ready = true;
                       }
                   }
-                  
                   questDoneMsg += ` ✅ Квест "${q.title}" выполнен!`;
                   S.quests.splice(i, 1);
               }
@@ -506,11 +504,15 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('toast', potType === 'hp' ? '🧪 Здоровье восстановлено!' : '🔷 Мана восстановлена!');
   });
 
-  // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ =================
+  // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ (ТОЛЬКО РАЗЛОМ) =================
   const handleSkillUse = async (data) => {
       const myCharId = data.charId || socket.data.charId;
       const S = players[myCharId];
       if (!S) return;
+
+      // ⚡ ГЛАВНОЕ ИСПРАВЛЕНИЕ: Если это НЕ Разлом, мы выходим. 
+      // Умение обработает server.js (подземелья).
+      if (!activeRifts[myCharId]) return; 
 
       const sk = CLASSES[S.cls].skills.find(s => s.id === data.skillId);
       if (!sk) return;
@@ -535,29 +537,16 @@ module.exports = function registerIntents(io, socket, ctx) {
       const healPct = (sk.heal || 0) * (1 + 0.2 * (lv - 1));
 
       if (sk.heal) {
-          let targetName = "себя";
-          let healed = 0;
-          if (data.partyId && data.targetAllyId && battles[data.partyId]) {
-              const ally = battles[data.partyId].partyMembers.find(m => m.id === data.targetAllyId);
-              if (ally) {
-                  healed = Math.min(ally.maxHp - ally.hp, Math.floor(ally.maxHp * healPct));
-                  ally.hp += healed;
-                  targetName = ally.name;
-                  socket.to(data.partyId).emit('player_hit', { targetId: ally.id, newHp: ally.hp, dmg: -healed, attackerName: S.name + ' (Хил)' });
-              }
-          } else {
-              healed = Math.min(st.hpMax - S.hp, Math.floor(st.hpMax * healPct));
-              S.hp += healed;
-          }
-          socket.emit('toast', `💚 Вы исцелили ${targetName} на ${healed} HP!`);
+          let healed = Math.min(st.hpMax - S.hp, Math.floor(st.hpMax * healPct));
+          S.hp += healed;
+          socket.emit('toast', `💚 Вы исцелили себя на ${healed} HP!`);
       }
       else if (sk.type === 'buff') {
           if (!S.buffs) S.buffs = {};
           const buffValues = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
-          const val = buffValues[lv] || 30;
-          S.buffs[sk.buff] = val;
+          S.buffs[sk.buff] = buffValues[lv] || 30;
           S.buffs[sk.buff + 'Time'] = Date.now() + (10 + lv * 5) * 1000;
-          socket.emit('toast', `✨ Вы применили ${sk.name}! (Группа усилена)`);
+          socket.emit('toast', `✨ Вы применили ${sk.name}!`);
       }
       else if (sk.type === 'massheal') {
           const healed = Math.floor(st.hpMax * healPct);
@@ -565,50 +554,16 @@ module.exports = function registerIntents(io, socket, ctx) {
           socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
       }
       else {
-          let target = null;
-          let isRift = false;
-
-          // ⚡ ПУЛЕНЕПРОБИВАЕМЫЙ ПОИСК БОЯ
-          let battle = battles[data.partyId] || battles[myCharId] || battles[socket.id];
-          
-          if (!battle) {
-              for (let k in battles) {
-                  if (battles[k].partyMembers && battles[k].partyMembers.some(m => m.id === myCharId)) {
-                      battle = battles[k];
-                      break;
-                  }
-                  if (battles[k].playerId === myCharId || k === myCharId) {
-                      battle = battles[k];
-                      break;
-                  }
-              }
-          }
-
-          const roomId = data.partyId || myCharId || socket.id;
-
-          if (activeRifts[myCharId] && !activeRifts[myCharId].mob.dead) {
-              target = activeRifts[myCharId].mob;
-              isRift = true;
-          } else if (battle) {
-              target = battle.foes[data.targetIdx];
-              if (!target || target.hp <= 0) {
-                  target = battle.foes.find(f => f.hp > 0);
-              }
-          }
-
+          const target = activeRifts[myCharId].mob;
           if (target) {
               if (sk.aoe) {
-                  let targets = isRift ? [activeRifts[myCharId].mob] : battle.foes.filter(f => f.hp > 0);
-                  targets.forEach(t => {
-                      let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - t.def * 0.6));
-                      t.hp = Math.max(0, t.hp - dmg);
-                      if (isRift) socket.emit('rift_monster_hit', { dmg, mobName: t.name, mobHp: t.hp, attacker: S.name, skillName: sk.name });
-                      else io.to(roomId).emit('enemy_hit', { enemyId: t.id, newHp: t.hp, dmg, attackerName: S.name, isDead: t.hp <= 0, skillName: sk.name });
-                  });
-                  socket.emit('toast', `💫 ${sk.name} наносит урон всем врагам!`);
-                  if (isRift && activeRifts[myCharId].mob.hp <= 0) {
-                     activeRifts[myCharId].mob.dead = true;
-                     await handleRiftMobDeath(myCharId, activeRifts[myCharId]);
+                  let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
+                  target.hp = Math.max(0, target.hp - dmg);
+                  socket.emit('rift_monster_hit', { dmg, mobName: target.name, mobHp: target.hp, attacker: S.name, skillName: sk.name });
+                  
+                  if (target.hp <= 0) {
+                      target.dead = true;
+                      await handleRiftMobDeath(myCharId, activeRifts[myCharId]);
                   }
               } else {
                   const hits = sk.hits || 1;
@@ -618,25 +573,19 @@ module.exports = function registerIntents(io, socket, ctx) {
                   for (let i = 0; i < hits; i++) {
                       let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
                       const crit = Math.random() < st.crit;
-                      if (crit) {
-                          dmg = Math.round(dmg * 1.7);
-                          anyCrit = true;
-                      }
+                      if (crit) { dmg = Math.round(dmg * 1.7); anyCrit = true; }
                       totalDmg += dmg;
                   }
 
                   target.hp = Math.max(0, target.hp - totalDmg);
-
-                  if (isRift) {
-                      socket.emit('rift_monster_hit', { dmg: totalDmg, isCrit: anyCrit, mobName: target.name, mobHp: target.hp, attacker: S.name, skillName: sk.name });
-                      if (target.hp <= 0) { target.dead = true; await handleRiftMobDeath(myCharId, activeRifts[myCharId]); }
-                  } else {
-                      io.to(roomId).emit('enemy_hit', { enemyId: target.id, newHp: target.hp, dmg: totalDmg, isCrit: anyCrit, attackerName: S.name, isDead: target.hp <= 0, skillName: sk.name });
+                  socket.emit('rift_monster_hit', { dmg: totalDmg, isCrit: anyCrit, mobName: target.name, mobHp: target.hp, attacker: S.name, skillName: sk.name });
+                  
+                  if (target.hp <= 0) { 
+                      target.dead = true; 
+                      await handleRiftMobDeath(myCharId, activeRifts[myCharId]); 
                   }
-                  socket.emit('toast', `✨ ${sk.name} наносит ${totalDmg} урона!`);
               }
-          } else {
-              socket.emit('toast', '❌ Ошибка: Противник не найден на сервере.');
+              socket.emit('toast', `✨ ${sk.name} наносит урон!`);
           }
       }
 
@@ -646,6 +595,7 @@ module.exports = function registerIntents(io, socket, ctx) {
 
   socket.on('intent:use_skill', handleSkillUse);
   socket.on('use_skill', handleSkillUse);
+  // =========================================================================
 
   // ================= ВЫХОД ИЗ БОЯ =================
   socket.on('intent:leave_combat', async () => {

@@ -587,8 +587,9 @@ module.exports = function registerIntents(io, socket, ctx) {
                   targets.forEach(t => {
                       let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - t.def * 0.6));
                       t.hp = Math.max(0, t.hp - dmg);
-                      if (isRift) socket.emit('rift_monster_hit', { dmg, mobName: t.name, mobHp: t.hp, attacker: S.name });
-                      else io.to(data.partyId).emit('enemy_hit', { enemyId: t.id, newHp: t.hp, dmg, attackerName: S.name, isDead: t.hp <= 0 });
+                      // ⚡ ДОБАВЛЕНО skillName ДЛЯ AOE
+                      if (isRift) socket.emit('rift_monster_hit', { dmg, mobName: t.name, mobHp: t.hp, attacker: S.name, skillName: sk.name });
+                      else io.to(data.partyId).emit('enemy_hit', { enemyId: t.id, newHp: t.hp, dmg, attackerName: S.name, isDead: t.hp <= 0, skillName: sk.name });
                   });
                   socket.emit('toast', `💫 ${sk.name} наносит урон всем врагам!`);
                   if (isRift && activeRifts[charId].mob.hp <= 0) {
@@ -596,18 +597,32 @@ module.exports = function registerIntents(io, socket, ctx) {
                      await handleRiftMobDeath(charId, activeRifts[charId]);
                   }
               } else {
-                  let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
-                  const crit = Math.random() < st.crit;
-                  if (crit) dmg = Math.round(dmg * 1.7);
-                  target.hp = Math.max(0, target.hp - dmg);
+                  // ⚡ ПОДДЕРЖКА МНОГОКРАТНЫХ УДАРОВ (например, "Двойной выстрел")
+                  const hits = sk.hits || 1;
+                  let totalDmg = 0;
+                  let anyCrit = false;
+
+                  for (let i = 0; i < hits; i++) {
+                      let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
+                      const crit = Math.random() < st.crit;
+                      if (crit) {
+                          dmg = Math.round(dmg * 1.7);
+                          anyCrit = true;
+                      }
+                      totalDmg += dmg;
+                  }
+
+                  target.hp = Math.max(0, target.hp - totalDmg);
 
                   if (isRift) {
-                      socket.emit('rift_monster_hit', { dmg, isCrit: crit, mobName: target.name, mobHp: target.hp, attacker: S.name });
+                      // ⚡ ДОБАВЛЕНО skillName ДЛЯ РАЗЛОМА
+                      socket.emit('rift_monster_hit', { dmg: totalDmg, isCrit: anyCrit, mobName: target.name, mobHp: target.hp, attacker: S.name, skillName: sk.name });
                       if (target.hp <= 0) { target.dead = true; await handleRiftMobDeath(charId, activeRifts[charId]); }
                   } else {
-                      io.to(data.partyId).emit('enemy_hit', { enemyId: target.id, newHp: target.hp, dmg, isCrit: crit, attackerName: S.name, isDead: target.hp <= 0 });
+                      // ⚡ ДОБАВЛЕНО skillName ДЛЯ БОЯ
+                      io.to(data.partyId).emit('enemy_hit', { enemyId: target.id, newHp: target.hp, dmg: totalDmg, isCrit: anyCrit, attackerName: S.name, isDead: target.hp <= 0, skillName: sk.name });
                   }
-                  socket.emit('toast', `✨ ${sk.name} наносит ${dmg} урона!`);
+                  socket.emit('toast', `✨ ${sk.name} наносит ${totalDmg} урона!`);
               }
           }
       }

@@ -1,6 +1,6 @@
 // intents.js
 const { createNewPlayer, publicState } = require('./playerState.js');
-const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem } = require('./gameData.js');
+const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem, GATHERING_DATA, CRAFTING_DATA } = require('./gameData.js');
 
 // ⚡ Формула опыта
 const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
@@ -512,14 +512,161 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('toast', potType === 'hp' ? '🧪 Здоровье восстановлено!' : '🔷 Мана восстановлена!');
   });
 
+  // ================= МАСТЕРСКАЯ (СЕРВЕРНЫЕ ТАЙМЕРЫ) =================
+  
+  function scheduleWorkshopTimer(charId, prof, endTime) {
+      const delay = endTime - Date.now();
+      if (delay <= 0) {
+          processWorkshopResult(charId, prof);
+          return;
+      }
+      setTimeout(async () => {
+          const S = players[charId];
+          if (!S) return;
+          await processWorkshopResult(charId, prof);
+      }, delay);
+  }
+
+  async function processWorkshopResult(charId, prof) {
+      const S = players[charId];
+      if (!S || !S.professions || !S.professions[prof]) return;
+      
+      const pData = S.professions[prof];
+      if (!pData.activeAction) return;
+
+      const action = pData.activeAction;
+      if (Date.now() < action.endTime) return; 
+
+      const isGathering = GATHERING_DATA[prof] !== undefined;
+      const list = isGathering ? GATHERING_DATA[prof] : CRAFTING_DATA[prof];
+      const item = list.find(i => i.id === action.id);
+
+      let msg = '';
+
+      if (item) {
+          if (isGathering) {
+              const amount = Math.floor(Math.random() * (item.max - item.min + 1)) + item.min;
+              S.materials[item.id] = (S.materials[item.id] || 0) + amount;
+              msg = `⛏️ Добыто: ${item.name} x${amount}`;
+          } else {
+              if (item.id === 'potion_hp') { S.pot.hp = (S.pot.hp || 0) + 1; msg = `⚗️ Создано: ${item.name}`; }
+              else if (item.id === 'potion_mp') { S.pot.mp = (S.pot.mp || 0) + 1; msg = `⚗️ Создано: ${item.name}`; }
+              else {
+                  S.materials[item.id] = (S.materials[item.id] || 0) + 1;
+                  msg = `⚒️ Создано: ${item.name}`;
+              }
+          }
+      }
+
+      if (action.queue > 1) {
+          action.queue -= 1;
+          action.endTime = Date.now() + (item.timeSec * 1000);
+          scheduleWorkshopTimer(charId, prof, action.endTime);
+      } else {
+          pData.activeAction = null; 
+      }
+
+      await savePlayer(S);
+
+      const socketForUser = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === charId);
+      if (socketForUser) {
+          socketForUser.emit('player_state', publicState(S));
+          socketForUser.emit('toast', msg);
+      }
+  }
+
+  socket.on('intent:workshop_start', async (data) => {
+      const charId = socket.data.charId;
+      const S = players[charId];
+      if (!S) return;
+
+      const { prof, itemId, queueCount } = data;
+      if (!S.professions) S.professions = {};
+      if (!S.professions[prof]) S.professions[prof] = { activeAction: null };
+
+      if (S.professions[prof].activeAction) {
+          return socket.emit('toast', '❌ Вы уже заняты в этой профессии!');
+      }
+
+      const isGathering = GATHERING_DATA[prof] !== undefined;
+      const list = isGathering ? GATHERING_DATA[prof] : CRAFTING_DATA[prof];
+      const item = list.find(i => i.id === itemId);
+      if (!item) return;
+
+      if (!isGathering) {
+          let missing = false;
+          for (let mat in item.mats) {
+              const needed = item.mats[mat] * queueCount;
+              let have = S.materials[mat] || 0;
+              if (mat === 'potion_hp') have = S.pot.hp || 0;
+              else if (mat === 'potion_mp') have = S.pot.mp || 0;
+              if (have < needed) missing = true;
+          }
+          if (missing) return socket.emit('toast', '❌ Не хватает ресурсов!');
+          for (let mat in item.mats) {
+              const needed = item.mats[mat] * queueCount;
+              if (mat === 'potion_hp') S.pot.hp -= needed;
+              else if (mat === 'potion_mp') S.pot.mp -= needed;
+              else S.materials[mat] -= needed;
+          }
+      }
+
+      const endTime = Date.now() + (item.timeSec * 1000);
+      S.professions[prof].activeAction = {
+          id: itemId,
+          queue: queueCount,
+          endTime: endTime,
+          isGathering: isGathering
+      };
+
+      if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+          const step = TUTORIAL_STEPS[S.tutorial.step];
+          if (step && step.id === 'professions') S.tutorial.ready = true;
+      }
+
+      await savePlayer(S);
+      scheduleWorkshopTimer(charId, prof, endTime);
+
+      socket.emit('player_state', publicState(S));
+      socket.emit('toast', `⏳ Начато: ${item.name}`);
+  });
+
+  socket.on('intent:workshop_claim', async (data) => {
+      await processWorkshopResult(socket.data.charId, data.prof);
+  });
+
+  socket.on('intent:workshop_speedup', async (data) => {
+      const charId = socket.data.charId;
+      const S = players[charId];
+      if (!S || !S.professions || !S.professions[data.prof]) return;
+
+      const action = S.professions[data.prof].activeAction;
+      if (action) {
+          action.endTime = Date.now();
+          await savePlayer(S);
+          socket.emit('toast', '⚡ Процесс ускорен!');
+          await processWorkshopResult(charId, data.prof);
+      }
+  });
+
+  socket.on('intent:workshop_cancel', async (data) => {
+      const charId = socket.data.charId;
+      const S = players[charId];
+      if (!S || !S.professions || !S.professions[data.prof]) return;
+      
+      S.professions[data.prof].activeAction = null;
+      await savePlayer(S);
+      socket.emit('player_state', publicState(S));
+      socket.emit('toast', '❌ Процесс отменен.');
+  });
+  // =========================================================================
+
   // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ (ТОЛЬКО РАЗЛОМ) =================
   const handleSkillUse = async (data) => {
       const myCharId = data.charId || socket.data.charId;
       const S = players[myCharId];
       if (!S) return;
 
-      // ⚡ ГЛАВНОЕ ИСПРАВЛЕНИЕ: Если это НЕ Разлом, мы выходим. 
-      // Умение обработает server.js (подземелья).
       if (!activeRifts[myCharId]) return; 
 
       const sk = CLASSES[S.cls].skills.find(s => s.id === data.skillId);
@@ -656,7 +803,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     const idx = Number(data.index);
     const chest = S.inv[idx];
     
-    // ⚡ ИСПРАВЛЕНО: проверяем, что в названии есть слово "Шкатулка"
     if (!chest || (!chest.name.includes('Шкатулка') && !chest.chestTier)) {
       return socket.emit('toast', '❌ Это не шкатулка!');
     }
@@ -707,7 +853,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     const S = players[charId];
     if (!S) return;
 
-    // Проверяем, не получал ли он уже подарок
     if (S.flags && S.flags.managerChestClaimed) {
         return socket.emit('toast', '❌ Вы уже получали подарок!');
     }
@@ -716,7 +861,6 @@ module.exports = function registerIntents(io, socket, ctx) {
         return socket.emit('toast', '❌ Рюкзак полон!');
     }
 
-    // Создаем шкатулку
     const chest = {
         id: Date.now() + Math.random(),
         name: 'Шкатулка с сокровищами',
@@ -745,9 +889,8 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (!S) return;
 
     if (!S.buffs) S.buffs = {};
-    const MANAGER_BUFF_DURATION = 20 * 60 * 1000; // 20 минут
+    const MANAGER_BUFF_DURATION = 20 * 60 * 1000;
 
-    // Проверяем, не активен ли уже бафф
     if (S.buffs.managerTime && S.buffs.managerTime > Date.now()) {
         return socket.emit('toast', '⏳ Бафф Менеджера уже активен!');
     }

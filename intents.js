@@ -705,6 +705,43 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('toast', `🎁 ${chest.name} открыта: ${rewardText}!`);
   });
 
+  // ================= ВЫДАЧА ШКАТУЛКИ ОТ МЕНЕДЖЕРА =================
+  socket.on('intent:get_manager_chest', async () => {
+    const charId = socket.data.charId; 
+    const S = players[charId];
+    if (!S) return;
+
+    // Проверяем, не получал ли он уже подарок
+    if (S.flags && S.flags.managerChestClaimed) {
+        return socket.emit('toast', '❌ Вы уже получали подарок!');
+    }
+
+    if (S.inv.length >= S.invMax) {
+        return socket.emit('toast', '❌ Рюкзак полон!');
+    }
+
+    // Создаем шкатулку
+    const chest = {
+        id: Date.now() + Math.random(),
+        name: 'Шкатулка с сокровищами',
+        icon: '🎁',
+        img: 'chest.png',
+        rar: 'legend',
+        slot: 'misc',
+        price: 500,
+        tier: 0,
+        chestTier: 0 
+    };
+
+    S.inv.push(chest);
+    S.flags = S.flags || {};
+    S.flags.managerChestClaimed = true;
+
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S));
+    socket.emit('toast', '🎁 Вы получили Шкатулку с сокровищами!');
+  });
+
   // ================= ВЫХОД ИЗ БОЯ =================
   socket.on('intent:leave_combat', async () => {
     const charId = socket.data.charId;

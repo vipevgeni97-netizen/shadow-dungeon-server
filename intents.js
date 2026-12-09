@@ -419,7 +419,6 @@ module.exports = function registerIntents(io, socket, ctx) {
               const st = calcStats(s); const dmg = Math.max(1, Math.round(mob.atk * (0.85 + Math.random() * 0.3) - st.def * 0.55));
               s.hp = Math.max(0, s.hp - dmg);
               
-              // ⚡ ИСПРАВЛЕНО: убраны несуществующие переменные target, S, sk
               socket.emit('rift_monster_hit', { dmg, mobName: mob.name, playerHp: s.hp, mobHp: mob.hp, maxHp: mob.hpMax });
 
               if (s.hp <= 0) {
@@ -450,7 +449,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       if (isCrit) dmg = Math.round(dmg * 1.7);
       
       mob.hp = Math.max(0, mob.hp - dmg); 
-      // ⚡ ИСПРАВЛЕНО: добавлен maxHp
       socket.emit('rift_monster_hit', { dmg, isCrit, mobName: mob.name, mobHp: mob.hp, maxHp: mob.hpMax, attacker: S.name });
       
       if (mob.hp <= 0) { mob.dead = true; await handleRiftMobDeath(charId, rift); await savePlayer(S); }
@@ -569,7 +567,6 @@ module.exports = function registerIntents(io, socket, ctx) {
               if (sk.aoe) {
                   let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
                   target.hp = Math.max(0, target.hp - dmg);
-                  // ⚡ ИСПРАВЛЕНО: добавлен maxHp
                   socket.emit('rift_monster_hit', { dmg, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
                   
                   if (target.hp <= 0) {
@@ -589,7 +586,6 @@ module.exports = function registerIntents(io, socket, ctx) {
                   }
 
                   target.hp = Math.max(0, target.hp - totalDmg);
-                  // ⚡ ИСПРАВЛЕНО: добавлен maxHp
                   socket.emit('rift_monster_hit', { dmg: totalDmg, isCrit: anyCrit, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
                   
                   if (target.hp <= 0) { 
@@ -740,6 +736,27 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S);
     socket.emit('player_state', publicState(S));
     socket.emit('toast', '🎁 Вы получили Шкатулку с сокровищами!');
+  });
+
+  // ================= БАФФ ОТ МЕНЕДЖЕРА =================
+  socket.on('intent:manager_buff', async () => {
+    const charId = socket.data.charId; 
+    const S = players[charId];
+    if (!S) return;
+
+    if (!S.buffs) S.buffs = {};
+    const MANAGER_BUFF_DURATION = 20 * 60 * 1000; // 20 минут
+
+    // Проверяем, не активен ли уже бафф
+    if (S.buffs.managerTime && S.buffs.managerTime > Date.now()) {
+        return socket.emit('toast', '⏳ Бафф Менеджера уже активен!');
+    }
+
+    S.buffs.managerTime = Date.now() + MANAGER_BUFF_DURATION;
+    
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S));
+    socket.emit('toast', '🔥 Бафф Менеджера активирован на 20 минут!');
   });
 
   // ================= ВЫХОД ИЗ БОЯ =================

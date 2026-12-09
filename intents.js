@@ -1,6 +1,6 @@
 // intents.js
 const { createNewPlayer, publicState } = require('./playerState.js');
-const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS } = require('./gameData.js');
+const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem } = require('./gameData.js');
 
 // ⚡ Формула опыта
 const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
@@ -608,6 +608,64 @@ module.exports = function registerIntents(io, socket, ctx) {
   socket.on('intent:use_skill', handleSkillUse);
   socket.on('use_skill', handleSkillUse);
   // =========================================================================
+
+  // ================= КУЗНИЦА (ПОВЫШЕНИЕ ТИРА) =================
+  socket.on('intent:forge_item', async (data) => {
+    const charId = socket.data.charId; 
+    const S = players[charId];
+    if (!S) return;
+
+    // Определяем, какой предмет улучшаем (надетый или из инвентаря)
+    let item = null;
+    
+    if (data.isEquipped && data.slot) {
+        item = S.equip[data.slot];
+    } else if (data.index !== null && data.index !== undefined) {
+        item = S.inv[Number(data.index)];
+    }
+
+    if (!item) return socket.emit('toast', '❌ Предмет не найден!');
+    if (item.tier >= 6) return socket.emit('toast', '❌ Максимальный тир!');
+
+    // Считаем стоимость (та же формула, что на клиенте)
+    const statSum = (item.atk || 0) + (item.def || 0) + (item.hp || 0) + (item.luck || 0) * 3;
+    const cost = {
+        gold: Math.floor(50 + (item.tier * 20) + (statSum * 0.05)),
+        skull: 5 + (item.tier * 2)
+    };
+
+    // Проверка на бесплатную ковку (обучение)
+    const step = S.tutorial ? TUTORIAL_STEPS[S.tutorial.step] : null;
+    const isFreeForge = (S.tutorial && S.tutorial.status === 'active' && step && step.id === 'forge' && !S.flags?.freeForgeUsed);
+
+    if (isFreeForge) {
+        S.flags = S.flags || {};
+        S.flags.freeForgeUsed = true;
+        socket.emit('toast', '🎓 Бесплатная ковка (обучение)!');
+    } else {
+        // Проверяем ресурсы
+        if (S.silver < cost.gold) return socket.emit('toast', '❌ Не хватает серебра!');
+        if ((S.materials.skull || 0) < cost.skull) return socket.emit('toast', '❌ Не хватает черепов!');
+        
+        S.silver -= cost.gold;
+        S.materials.skull -= cost.skull;
+    }
+
+    // Повышаем тир
+    item.tier += 1;
+    item.name = item.name.replace(/\+\d+$/, `+${item.tier}`);
+
+    // Пересчитываем статы (просто умножаем на 1.1, как в игре)
+    item.atk = Math.ceil((item.atk || 0) * 1.1);
+    item.def = Math.ceil((item.def || 0) * 1.1);
+    item.hp = Math.ceil((item.hp || 0) * 1.1);
+    if (item.luck) item.luck = Math.ceil(item.luck * 1.1);
+
+    // Сохраняем
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S));
+    socket.emit('toast', `✅ Предмет улучшен до +${item.tier}!`);
+  });
 
   // ================= ВЫХОД ИЗ БОЯ =================
   socket.on('intent:leave_combat', async () => {

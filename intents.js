@@ -34,6 +34,42 @@ function checkLevelUp(S, socket) {
     return leveledUp;
 }
 
+// --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ДЛЯ МАСТЕРСКОЙ (РЕСУРСЫ) ---
+function getMatCount(S, matKey) {
+    if (matKey === 'potion_hp') return S.pot.hp || 0;
+    if (matKey === 'potion_mp') return S.pot.mp || 0;
+    let targetName = null;
+    if (matKey === 'eye') targetName = 'Глаз монстра';
+    if (matKey === 'wing') targetName = 'Крыло монстра';
+    if (matKey === 'horn') targetName = 'Рог монстра';
+    if (targetName) {
+        const item = S.inv.find(x => x.name === targetName);
+        return item ? (item.count || 1) : 0;
+    }
+    return S.materials[matKey] || 0;
+}
+
+function removeMat(S, matKey, amount) {
+    if (matKey === 'potion_hp') { S.pot.hp -= amount; return; }
+    if (matKey === 'potion_mp') { S.pot.mp -= amount; return; }
+    let targetName = null;
+    if (matKey === 'eye') targetName = 'Глаз монстра';
+    if (matKey === 'wing') targetName = 'Крыло монстра';
+    if (matKey === 'horn') targetName = 'Рог монстра';
+    if (targetName) {
+        let remaining = amount;
+        for(let i = S.inv.length - 1; i >= 0; i--) {
+            if (S.inv[i].name === targetName) {
+                let count = S.inv[i].count || 1;
+                if (count > remaining) { S.inv[i].count = count - remaining; break; } 
+                else { remaining -= count; S.inv.splice(i, 1); }
+            }
+        }
+        return;
+    }
+    S.materials[matKey] -= amount;
+}
+
 // --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ДЛЯ КВЕСТОВ ---
 function genQuest(lvl) {
     const type = Math.random() < 0.6 ? 'hunt' : 'bounty';
@@ -822,18 +858,21 @@ module.exports = function registerIntents(io, socket, ctx) {
               S.materials[item.id] = (S.materials[item.id] || 0) + amount;
               msg = `⛏️ Добыто: ${item.name} x${amount}`;
           } else {
-              if (item.id === 'potion_hp') { S.pot.hp = (S.pot.hp || 0) + 1; msg = `⚗️ Создано: ${item.name}`; }
-              else if (item.id === 'potion_mp') { S.pot.mp = (S.pot.mp || 0) + 1; msg = `⚗️ Создано: ${item.name}`; }
-              else {
+              if (item.id.startsWith('potion_')) {
+                  if (item.id === 'potion_mana_elixir') { S.materials['potion_mana_elixir'] = (S.materials['potion_mana_elixir'] || 0) + 1; }
+                  else if (item.id === 'potion_hp_big') { S.materials['potion_hp_big'] = (S.materials['potion_hp_big'] || 0) + 1; }
+                  else if (item.id === 'potion_mp_big') { S.materials['potion_mp_big'] = (S.materials['potion_mp_big'] || 0) + 1; }
+                  else { S.materials[item.id] = (S.materials[item.id] || 0) + 1; }
+              } else {
                   S.materials[item.id] = (S.materials[item.id] || 0) + 1;
-                  msg = `⚒️ Создано: ${item.name}`;
               }
+              msg = `⚒️ Создано: ${item.name}`;
           }
 
           if (item.xp) {
               pData.xp = (pData.xp || 0) + item.xp;
               const xpNeed = (pData.lvl || 1) * 100;
-              if (pData.xp >= xpNeed) {
+              if (pData.xp >= xpNeed && pData.lvl < 5) {
                   pData.xp -= xpNeed;
                   pData.lvl = (pData.lvl || 1) + 1;
                   msg += ` 🎉 Уровень профессии повышен до ${pData.lvl}!`;
@@ -875,24 +914,18 @@ module.exports = function registerIntents(io, socket, ctx) {
       const list = isGathering ? GATHERING_DATA[prof] : CRAFTING_DATA[prof];
       const item = list.find(i => i.id === itemId);
       
-      // ⚡ ИСПРАВЛЕНО: Теперь сервер сообщит об ошибке, если предмет не найден, а не будет молчать
       if (!item) return socket.emit('toast', '❌ Ошибка: предмет не найден в базе сервера!');
 
       if (!isGathering) {
           let missing = false;
           for (let mat in item.mats) {
               const needed = item.mats[mat] * queueCount;
-              let have = S.materials[mat] || 0;
-              if (mat === 'potion_hp') have = S.pot.hp || 0;
-              else if (mat === 'potion_mp') have = S.pot.mp || 0;
-              if (have < needed) missing = true;
+              if (getMatCount(S, mat) < needed) missing = true;
           }
           if (missing) return socket.emit('toast', '❌ Не хватает ресурсов!');
+          
           for (let mat in item.mats) {
-              const needed = item.mats[mat] * queueCount;
-              if (mat === 'potion_hp') S.pot.hp -= needed;
-              else if (mat === 'potion_mp') S.pot.mp -= needed;
-              else S.materials[mat] -= needed;
+              removeMat(S, mat, item.mats[mat] * queueCount);
           }
       }
 

@@ -248,7 +248,7 @@ module.exports = function registerIntents(io, socket, ctx) {
   // --- КВЕСТЫ ---
   socket.on('intent:take_quest', async (data) => {
     const charId = socket.data.charId; const S = players[charId]; if (!S) return;
-    const qi = data.index; const q = S.qBoard[qi]; if (!q) return;
+    const qi = Number(data.index); const q = S.qBoard[qi]; if (!q) return;
     const activeCount = S.quests.filter(x => !x.chainId).length; if (activeCount >= 3) return socket.emit('toast', '❌ Максимум 3 активных заказа!');
     S.qBoard.splice(qi, 1); S.quests.push(q);
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
@@ -261,7 +261,7 @@ module.exports = function registerIntents(io, socket, ctx) {
 
   socket.on('intent:drop_quest', async (data) => {
     const charId = socket.data.charId; const S = players[charId]; if (!S) return;
-    const qi = data.index; const q = S.quests[qi]; if (!q) return;
+    const qi = Number(data.index); const q = S.quests[qi]; if (!q) return;
     if (q.chainId) { const ch = S.chains[q.chainId]; if (ch) { ch.status = 'available'; ch.step = 0; } }
     S.quests.splice(qi, 1);
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🏳️ Вы отказались. Прогресс сброшен.');

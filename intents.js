@@ -659,7 +659,9 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     const idx = Number(data.index);
     const chest = S.inv[idx];
-    if (!chest || (chest.name !== 'Шкатулка с сокровищами' && !chest.chestTier)) {
+    
+    // ⚡ ИСПРАВЛЕНО: проверяем, что в названии есть слово "Шкатулка"
+    if (!chest || (!chest.name.includes('Шкатулка') && !chest.chestTier)) {
       return socket.emit('toast', '❌ Это не шкатулка!');
     }
 
@@ -667,7 +669,7 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     let rewardText = "";
 
-    if (chest.name === 'Шкатулка с сокровищами') {
+    if (chest.name.includes('Шкатулка с сокровищами')) {
         S.silver += 300; 
         S.totalGold += 300;
         S.materials.skull = (S.materials.skull || 0) + 20;

@@ -269,14 +269,17 @@ function calcStats(p) {
     let atk = b.atk + g.atk;
     let def = b.def + g.def;
     let hpMax = b.hpMax + g.hpB;
+    let mpMax = b.mpMax + g.mpB; // ⚡ Выносим ману в отдельную переменную
     
     if (p.buffs) {
         const now = Date.now();
         if ((p.buffs.atkTime || 0) > now) atk += (p.buffs.atk || 0);
         if ((p.buffs.defTime || 0) > now) def += (p.buffs.def || 0);
         if ((p.buffs.hpTime || 0) > now) hpMax += (p.buffs.hp || 0);
+        if ((p.buffs.mpTime || 0) > now) mpMax += (p.buffs.mp || 0); // ⚡ ДОБАВЛЕНА ЭТА СТРОКА
     }
-    return { hpMax: hpMax, mpMax: b.mpMax + g.mpB, atk: atk, def: def, crit: Math.min(1, b.crit + g.crit) };
+    
+    return { hpMax: hpMax, mpMax: mpMax, atk: atk, def: def, crit: Math.min(1, b.crit + g.crit) };
 }
 
 function getSetBonus(equip, adjName) {

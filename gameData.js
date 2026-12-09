@@ -185,7 +185,6 @@ const QUEST_CHAINS = [
 function ceil(n){ return Math.ceil(n - 1e-9); }
 function tierMult(tier){ return 1 + tier * 0.10; }
 
-// ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ (принимает класс игрока)
 function genItem(tier, forceRar, starter, adjName, forceType, playerClass) {
     tier = Math.max(0, Math.min(6, tier || 0));
     const rk = forceRar || 'common';
@@ -239,7 +238,6 @@ function genItem(tier, forceRar, starter, adjName, forceType, playerClass) {
     return it;
 }
 
-// ⚡ Твоя родная формула
 function baseStats(p) {
     const r = RACES[p.race], c = CLASSES[p.cls], st = p.stats || { hp:0, mp:0, atk:0, def:0, crit:0 };
     return { 
@@ -281,7 +279,6 @@ function calcStats(p) {
     return { hpMax: hpMax, mpMax: b.mpMax + g.mpB, atk: atk, def: def, crit: Math.min(1, b.crit + g.crit) };
 }
 
-// ⚡ ДОБАВЛЕНА ФУНКЦИЯ БОНУСОВ СЕТОВ (КОТОРОЙ НЕ ХВАТАЛО)
 function getSetBonus(equip, adjName) {
     if (!equip) return { count: 0, bonus: 0 };
     let count = 0;
@@ -292,7 +289,6 @@ function getSetBonus(equip, adjName) {
         const it = equip[slot];
         if (it && it.adj === adjName) {
             count++;
-            // Логика бонусов (совпадает с клиентским sets.js)
             if (adjName === 'Тёмный') {
                 if (it.rar === 'grey' || it.rar === 'common') totalBonus += 0.03;
                 else if (it.rar === 'improved') totalBonus += 0.05;
@@ -332,31 +328,47 @@ function getSetBonus(equip, adjName) {
             }
         }
     }
-    // Бонус активируется только если надето 3 и более предметов
     if (count >= 3) {
         return { count, bonus: totalBonus };
     }
     return { count, bonus: 0 };
 }
 
-// Экспорт для сервера
 module.exports = { 
     RACES,
     CLASSES,
     DUNGEONS, 
     genItem,
     calcStats, 
-    getSetBonus, // ⚡ Экспортируем функцию
+    getSetBonus,
     TUTORIAL_STEPS,
     QUEST_MOBS,
     QUEST_BOSSES,
     QUEST_CHAINS,
+    // ⚡ ИСПРАВЛЕННЫЕ ДАННЫЕ ДЛЯ МАСТЕРСКОЙ (СИНХРОНИЗИРОВАНЫ С КЛИЕНТОМ)
     GATHERING_DATA: {
-        mining: [{ id: 'copper', name: 'Медь', timeSec: 10, min: 1, max: 3 }, { id: 'iron', name: 'Железо', timeSec: 20, min: 1, max: 2 }],
-        herbalism: [{ id: 'herb', name: 'Трава', timeSec: 10, min: 1, max: 3 }]
+        mining: [
+            { id: 'copper_ore', name: 'Медь', timeSec: 10, min: 1, max: 3, xp: 5, lvl: 1 },
+            { id: 'iron_ore', name: 'Железо', timeSec: 20, min: 1, max: 2, xp: 10, lvl: 3 },
+            { id: 'platinum_ore', name: 'Платина', timeSec: 40, min: 1, max: 1, xp: 25, lvl: 5 }
+        ],
+        herbalism: [
+            { id: 'wormwood', name: 'Полынь', timeSec: 10, min: 1, max: 3, xp: 5, lvl: 1 },
+            { id: 'yarrow', name: 'Тысячелистник', timeSec: 15, min: 1, max: 2, xp: 10, lvl: 3 },
+            { id: 'sage', name: 'Шалфей', timeSec: 20, min: 1, max: 2, xp: 15, lvl: 5 }
+        ]
     }, 
     CRAFTING_DATA: {
-        alchemy: [{ id: 'potion_hp', name: 'Зелье HP', timeSec: 15, mats: { herb: 2 } }, { id: 'potion_mp', name: 'Зелье MP', timeSec: 15, mats: { herb: 1, dust: 1 } }]
+        smelting: [
+            { id: 'copper_ingot', name: 'Слиток меди', timeSec: 30, mats: { copper_ore: 2 } },
+            { id: 'iron_ingot', name: 'Слиток железа', timeSec: 60, mats: { iron_ore: 2 } },
+            { id: 'platinum_ingot', name: 'Слиток платины', timeSec: 120, mats: { platinum_ore: 2 } }
+        ],
+        alchemy: [
+            { id: 'potion_hp', name: 'Зелье HP', timeSec: 30, mats: { yarrow: 2 } },
+            { id: 'potion_mp', name: 'Зелье MP', timeSec: 30, mats: { wormwood: 2 } },
+            { id: 'potion_attack', name: 'Настойка полыни', timeSec: 60, mats: { wormwood: 3, sage: 1 } }
+        ]
     },
     ADJ_BY_DUNGEON: {}
 };

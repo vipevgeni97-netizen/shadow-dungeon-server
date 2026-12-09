@@ -331,7 +331,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       return { id: 'rift_' + Date.now(), name: `${m.n} #${n}`, icon: m.i, dead: false, hp: hpMax, hpMax: hpMax, atk, def, xp, rift: true, riftNum: n, power: Math.round(power * 100) };
   }
 
-  // ⚡ ФУНКЦИЯ УБИЙСТВА МОБА В РАЗЛОМЕ
   async function handleRiftMobDeath(charId, rift) {
       const S = players[charId]; if (!S) return;
       
@@ -437,7 +436,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       }, 20000);
   });
 
-  // ⚡ АТАКА В РАЗЛОМЕ С УТОМЛЕНИЕМ
   socket.on('intent:rift_attack', async () => {
       const charId = socket.data.charId; const S = players[charId]; const rift = activeRifts[charId];
       if (!S || !rift || rift.mob.dead) return;
@@ -831,6 +829,16 @@ module.exports = function registerIntents(io, socket, ctx) {
                   msg = `⚒️ Создано: ${item.name}`;
               }
           }
+
+          if (item.xp) {
+              pData.xp = (pData.xp || 0) + item.xp;
+              const xpNeed = (pData.lvl || 1) * 100;
+              if (pData.xp >= xpNeed) {
+                  pData.xp -= xpNeed;
+                  pData.lvl = (pData.lvl || 1) + 1;
+                  msg += ` 🎉 Уровень профессии повышен до ${pData.lvl}!`;
+              }
+          }
       }
 
       if (action.queue > 1) {
@@ -857,7 +865,7 @@ module.exports = function registerIntents(io, socket, ctx) {
 
       const { prof, itemId, queueCount } = data;
       if (!S.professions) S.professions = {};
-      if (!S.professions[prof]) S.professions[prof] = { activeAction: null };
+      if (!S.professions[prof]) S.professions[prof] = { lvl: 1, xp: 0, activeAction: null };
 
       if (S.professions[prof].activeAction) {
           return socket.emit('toast', '❌ Вы уже заняты в этой профессии!');
@@ -934,7 +942,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('player_state', publicState(S));
       socket.emit('toast', '❌ Процесс отменен.');
   });
-  // =========================================================================
 
   // ================= ВЫХОД ИЗ БОЯ =================
   socket.on('intent:leave_combat', async () => {

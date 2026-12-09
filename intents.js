@@ -874,7 +874,9 @@ module.exports = function registerIntents(io, socket, ctx) {
       const isGathering = GATHERING_DATA[prof] !== undefined;
       const list = isGathering ? GATHERING_DATA[prof] : CRAFTING_DATA[prof];
       const item = list.find(i => i.id === itemId);
-      if (!item) return;
+      
+      // ⚡ ИСПРАВЛЕНО: Теперь сервер сообщит об ошибке, если предмет не найден, а не будет молчать
+      if (!item) return socket.emit('toast', '❌ Ошибка: предмет не найден в базе сервера!');
 
       if (!isGathering) {
           let missing = false;

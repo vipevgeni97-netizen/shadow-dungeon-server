@@ -346,29 +346,31 @@ module.exports = {
     QUEST_BOSSES,
     QUEST_CHAINS,
     // ⚡ ИСПРАВЛЕННЫЕ ДАННЫЕ ДЛЯ МАСТЕРСКОЙ (СИНХРОНИЗИРОВАНЫ С КЛИЕНТОМ)
-    GATHERING_DATA: {
-        mining: [
-            { id: 'copper_ore', name: 'Медь', timeSec: 10, min: 1, max: 3, xp: 5, lvl: 1 },
-            { id: 'iron_ore', name: 'Железо', timeSec: 20, min: 1, max: 2, xp: 10, lvl: 3 },
-            { id: 'platinum_ore', name: 'Платина', timeSec: 40, min: 1, max: 1, xp: 25, lvl: 5 }
-        ],
-        herbalism: [
-            { id: 'wormwood', name: 'Полынь', timeSec: 10, min: 1, max: 3, xp: 5, lvl: 1 },
-            { id: 'yarrow', name: 'Тысячелистник', timeSec: 15, min: 1, max: 2, xp: 10, lvl: 3 },
-            { id: 'sage', name: 'Шалфей', timeSec: 20, min: 1, max: 2, xp: 15, lvl: 5 }
-        ]
-    }, 
-    CRAFTING_DATA: {
-        smelting: [
-            { id: 'copper_ingot', name: 'Слиток меди', timeSec: 30, mats: { copper_ore: 2 } },
-            { id: 'iron_ingot', name: 'Слиток железа', timeSec: 60, mats: { iron_ore: 2 } },
-            { id: 'platinum_ingot', name: 'Слиток платины', timeSec: 120, mats: { platinum_ore: 2 } }
-        ],
-        alchemy: [
-            { id: 'potion_hp', name: 'Зелье HP', timeSec: 30, mats: { yarrow: 2 } },
-            { id: 'potion_mp', name: 'Зелье MP', timeSec: 30, mats: { wormwood: 2 } },
-            { id: 'potion_attack', name: 'Настойка полыни', timeSec: 60, mats: { wormwood: 3, sage: 1 } }
-        ]
-    },
-    ADJ_BY_DUNGEON: {}
-};
+   GATHERING_DATA: {
+    mining: [
+        { id: "copper_ore", name: "Медь", lvl: 1, timeSec: 3600, min: 3, max: 10, xp: 10 },
+        { id: "iron_ore", name: "Железо", lvl: 3, timeSec: 7200, min: 3, max: 10, xp: 15 },
+        { id: "platinum_ore", name: "Платина", lvl: 5, timeSec: 9000, min: 3, max: 10, xp: 20 }
+    ],
+    herbalism: [
+        { id: "wormwood", name: "Полынь", lvl: 1, timeSec: 3600, min: 3, max: 10, xp: 10 },
+        { id: "yarrow", name: "Тысячелистник", lvl: 3, timeSec: 7200, min: 3, max: 10, xp: 15 },
+        { id: "sage", name: "Шалфей", lvl: 5, timeSec: 9000, min: 3, max: 10, xp: 20 }
+    ]
+},
+CRAFTING_DATA: {
+    smelting: [
+        { id: "copper_ingot", name: "Слиток меди", lvl: 1, timeSec: 600, mats: { copper_ore: 3 } },
+        { id: "iron_ingot", name: "Слиток железа", lvl: 3, timeSec: 900, mats: { iron_ore: 3, copper_ore: 2 } },
+        { id: "platinum_ingot", name: "Слиток платины", lvl: 5, timeSec: 1200, mats: { platinum_ore: 3, iron_ore: 2, copper_ore: 1 } }
+    ],
+    alchemy: [
+        { id: "potion_attack", name: "Настойка полыни (+20 атк)", lvl: 1, timeSec: 300, mats: { wormwood: 3 } },
+        { id: "potion_defense", name: "Настойка тысячелистника (+20 защ)", lvl: 3, timeSec: 300, mats: { yarrow: 3 } },
+        { id: "potion_health", name: "Настойка шалфея (+500 хп)", lvl: 5, timeSec: 300, mats: { sage: 3 } },
+
+        { id: "potion_mana_elixir", name: "Элексир Маны (+20 MP на 10 мин)", lvl: 1, timeSec: 300, mats: { potion_mp: 2, eye: 5 } },
+        { id: "potion_hp_big", name: "Большое зелье здоровья (750 HP)", lvl: 1, timeSec: 600, mats: { potion_hp: 2, wing: 5 } },
+        { id: "potion_mp_big", name: "Большое зелье маны (50 MP)", lvl: 1, timeSec: 600, mats: { potion_mp: 2, horn: 5 } }
+    ]
+},

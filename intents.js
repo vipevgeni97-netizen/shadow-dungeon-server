@@ -546,6 +546,67 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('toast', potType === 'hp' ? '🧪 Здоровье восстановлено!' : '🔷 Мана восстановлена!');
   });
 
+  // ================= ИСПОЛЬЗОВАНИЕ НАСТОЕК И БОЛЬШИХ ЗЕЛИЙ =================
+  socket.on('intent:use_tincture', async (data) => {
+      const charId = socket.data.charId;
+      const S = players[charId];
+      if (!S) return;
+
+      const potId = data.id;
+      if (!S.materials || !S.materials[potId] || S.materials[potId] <= 0) {
+          return socket.emit('toast', '❌ У вас нет этого зелья!');
+      }
+
+      const st = calcStats(S);
+      const now = Date.now();
+      if (!S.buffs) S.buffs = {};
+
+      let toastMsg = '';
+
+      // Обработка настоек (баффы)
+      if (potId === 'potion_attack') {
+          S.buffs.atk = 20;
+          S.buffs.atkTime = now + 5 * 60 * 1000;
+          toastMsg = '🌿 Вы выпили настойку атаки (+20)!';
+      } 
+      else if (potId === 'potion_defense') {
+          S.buffs.def = 20;
+          S.buffs.defTime = now + 5 * 60 * 1000;
+          toastMsg = '🌼 Вы выпили настойку защиты (+20)!';
+      } 
+      else if (potId === 'potion_health') {
+          S.buffs.hp = 500;
+          S.buffs.hpTime = now + 5 * 60 * 1000;
+          S.hp += 500;
+          if (S.hp > st.hpMax + 500) S.hp = st.hpMax + 500;
+          toastMsg = '🍃 Вы выпили настойку здоровья (+500 HP)!';
+      }
+      else if (potId === 'potion_mana_elixir') {
+          S.buffs.mp = 20;
+          S.buffs.mpTime = now + 10 * 60 * 1000;
+          toastMsg = '💠 Вы выпили Элексир Маны (+20 MP)!';
+      }
+      // Обработка больших зелий (мгновенный хил)
+      else if (potId === 'potion_hp_big') {
+          S.hp = Math.min(st.hpMax, S.hp + 750);
+          toastMsg = '🧪 Вы выпили большое зелье (+750 HP)!';
+      }
+      else if (potId === 'potion_mp_big') {
+          S.mp = Math.min(st.mpMax, S.mp + 50);
+          toastMsg = '🔷 Вы выпили большое зелье (+50 MP)!';
+      } else {
+          return;
+      }
+
+      // Списываем зелье
+      S.materials[potId]--;
+      if (S.materials[potId] <= 0) delete S.materials[potId];
+
+      await savePlayer(S);
+      socket.emit('player_state', publicState(S));
+      socket.emit('toast', toastMsg);
+  });
+
   // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ (ТОЛЬКО РАЗЛОМ) =================
   const handleSkillUse = async (data) => {
       const myCharId = data.charId || socket.data.charId;

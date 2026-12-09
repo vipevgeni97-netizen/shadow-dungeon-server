@@ -140,8 +140,9 @@ module.exports = function registerIntents(io, socket, ctx) {
   // --- ЭКИПИРОВКА ---
   socket.on('intent:equip_item', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
-    if (!S || !S.inv || !S.inv[data.index]) return socket.emit('toast', '❌ Ошибка: предмет не найден!');
-    const it = S.inv[data.index];
+    const idx = Number(data.index);
+    if (!S || !S.inv || !S.inv[idx]) return socket.emit('toast', '❌ Ошибка: предмет не найден!');
+    const it = S.inv[idx];
     if (it.slot === 'misc' || !['weapon', 'armor', 'amulet', 'shield'].includes(it.slot)) return socket.emit('toast', '❌ Этот предмет нельзя надеть!');
     if (it.reqLvl && S.lvl < it.reqLvl) return socket.emit('toast', '❌ Нужен ' + it.reqLvl + ' уровень!');
     let targetSlot = it.slot;
@@ -150,7 +151,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (it.slot === 'amulet' || it.type === 'amulet') targetSlot = 'amulet';
     if (!S.equip) S.equip = { weapon: null, armor: null, amulet: null };
     if (S.equip[targetSlot]) S.inv.push(S.equip[targetSlot]);
-    S.equip[targetSlot] = it; S.inv.splice(data.index, 1);
+    S.equip[targetSlot] = it; S.inv.splice(idx, 1);
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
         if (step && step.id === 'equip') S.tutorial.ready = true;
@@ -170,33 +171,36 @@ module.exports = function registerIntents(io, socket, ctx) {
   // --- ПРОДАЖА И РАЗБОР ---
   socket.on('intent:sell_item', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
-    if (!S || !S.inv[data.index]) return;
-    const it = S.inv[data.index]; let price = it.price;
+    const idx = Number(data.index);
+    if (!S || !S.inv[idx]) return;
+    const it = S.inv[idx]; let price = it.price;
     if (!price || isNaN(price)) {
         const baseValue = (it.atk || 0) + (it.def || 0) + (it.hp || 0) + (it.luck || 0) * 3;
         price = Math.floor(baseValue * 0.3) + 10;
     } else { price = Math.floor(price * 0.3); }
     S.silver += price; S.totalGold = (S.totalGold || 0) + price;
-    if (it.count && it.count > 1) { it.count--; } else { S.inv.splice(data.index, 1); }
+    if (it.count && it.count > 1) { it.count--; } else { S.inv.splice(idx, 1); }
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '💰 Продано за ' + price + ' серебра!');
   });
 
   socket.on('intent:dismantle_item', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
-    if (!S || !S.inv[data.index]) return;
-    const it = S.inv[data.index];
+    const idx = Number(data.index);
+    if (!S || !S.inv[idx]) return;
+    const it = S.inv[idx];
     const scrap = Math.floor(20 * ((it.tier || 0) + 1)); const dust = Math.floor(10 * ((it.tier || 0) + 1));
     S.materials.scrap = (S.materials.scrap || 0) + scrap; S.materials.dust = (S.materials.dust || 0) + dust;
-    if (it.count && it.count > 1) { it.count--; } else { S.inv.splice(data.index, 1); }
+    if (it.count && it.count > 1) { it.count--; } else { S.inv.splice(idx, 1); }
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', `🔨 Разобрано: +${scrap} лома, +${dust} пыли.`);
   });
 
   // ⚡ ВЫБРАСЫВАНИЕ ПРЕДМЕТОВ И МАТЕРИАЛОВ
   socket.on('intent:throw_item', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
-    if (!S || !S.inv[data.index]) return;
-    const it = S.inv[data.index];
-    if (it.count && it.count > 1) { it.count--; } else { S.inv.splice(data.index, 1); }
+    const idx = Number(data.index);
+    if (!S || !S.inv[idx]) return;
+    const it = S.inv[idx];
+    if (it.count && it.count > 1) { it.count--; } else { S.inv.splice(idx, 1); }
     await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🗑 Предмет выброшен.');
   });
 

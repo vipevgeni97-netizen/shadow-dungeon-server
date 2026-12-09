@@ -463,6 +463,7 @@ socket.on('send_chat_message', async (data) => {
         const p = players[charId];
         if (!p) return socket.emit('craft_error', 'Профиль не найден!');
         if (activeCrafts[charId]) return socket.emit('craft_error', 'Вы уже что-то крафтите!');
+        
 
         const { prefix, type, name } = data;
         let cost = {};
@@ -472,7 +473,21 @@ socket.on('send_chat_message', async (data) => {
         else if(prefix === 'fire') cost = { iron_ingot:100, copper_ingot:50, skull:1200, scrap:600, stone_fire:200 };
         else if(prefix === 'ice') cost = { iron_ingot:150, copper_ingot:100, skull:1300, scrap:700, stone_ice:200 };
         else if(prefix === 'storm') cost = { iron_ingot:200, copper_ingot:150, skull:1400, scrap:700, dust:500, stone_storm:200 };
+// ⚡ Проверка на бесплатную ковку (обучение)
+const step = p.tutorial ? TUTORIAL_STEPS[p.tutorial.step] : null;
+const isFreeForge = (p.tutorial && p.tutorial.status === 'active' && step && step.id === 'forge' && !p.flags?.freeForgeUsed);
 
+if (isFreeForge) {
+    p.flags = p.flags || {};
+    p.flags.freeForgeUsed = true;
+    socket.emit('toast', '🎓 Бесплатная ковка (обучение)!');
+} else {
+    // ⚡ Твой старый код списания ресурсов (он должен быть внутри else)
+    let missing = false;
+    for (let mat in cost) { if ((p.materials[mat] || 0) < cost[mat]) missing = true; }
+    if (missing) return socket.emit('craft_error', 'Не хватает ресурсов!');
+    for (let mat in cost) { p.materials[mat] -= cost[mat]; }
+}
         let missing = false;
         for (let mat in cost) { if ((p.materials[mat] || 0) < cost[mat]) missing = true; }
         if (missing) return socket.emit('craft_error', 'Не хватает ресурсов!');

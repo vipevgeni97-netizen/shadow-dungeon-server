@@ -478,4 +478,253 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     if (now - (S.lastPot || 0) < POT_CD_MS) {
         const left = Math.ceil((POT_CD_MS - (now - S.lastPot)) / 1000);
-        return socket.emit('
+        return socket.emit('toast', `⏳ Перезарядка зелья: ${left}с`);
+    }
+
+    if (potType === 'hp') {
+        if (!S.pot || S.pot.hp <= 0) return socket.emit('toast', '❌ Нет зелий HP!');
+        S.pot.hp--;
+    } else if (potType === 'mp') {
+        if (!S.pot || S.pot.mp <= 0) return socket.emit('toast', '❌ Нет зелий MP!');
+        S.pot.mp--;
+    } else {
+        return;
+    }
+
+    const st = calcStats(S);
+    if (potType === 'hp') {
+        const heal = Math.floor(st.hpMax * 0.3); 
+        S.hp = Math.min(st.hpMax, S.hp + heal);
+    } else {
+        const heal = Math.floor(st.mpMax * 0.3);
+        S.mp = Math.min(st.mpMax, S.mp + heal);
+    }
+
+    S.lastPot = now; 
+
+    if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+        const step = TUTORIAL_STEPS[S.tutorial.step];
+        if (step && step.id === 'potions') {
+            S.tutorial.ready = true;
+        }
+    }
+
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S)); 
+    socket.emit('toast', potType === 'hp' ? '🧪 Здоровье восстановлено!' : '🔷 Мана восстановлена!');
+  });
+
+  // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ (ТОЛЬКО РАЗЛОМ) =================
+  const handleSkillUse = async (data) => {
+      const myCharId = data.charId || socket.data.charId;
+      const S = players[myCharId];
+      if (!S) return;
+
+      // ⚡ ГЛАВНОЕ ИСПРАВЛЕНИЕ: Если это НЕ Разлом, мы выходим. 
+      // Умение обработает server.js (подземелья).
+      if (!activeRifts[myCharId]) return; 
+
+      const sk = CLASSES[S.cls].skills.find(s => s.id === data.skillId);
+      if (!sk) return;
+
+      const lv = S.skillLv[sk.id] || 1;
+      if (lv < 1) return socket.emit('toast', 'Умение не открыто!');
+      
+      if (!S.skillCooldowns) S.skillCooldowns = {};
+      if (S.skillCooldowns[sk.id] > Date.now()) {
+          const left = Math.ceil((S.skillCooldowns[sk.id] - Date.now()) / 1000);
+          return socket.emit('toast', `⏳ Перезарядка: ${left}с`);
+      }
+      
+      if (S.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
+      
+      S.mp -= sk.cost;
+      if (sk.type === 'buff') { S.skillCooldowns[sk.id] = Date.now() + 80000; } 
+      else if (sk.cd) { S.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000); }
+
+      const st = calcStats(S);
+      const mult = (sk.mult || 1) * (1 + 0.15 * (lv - 1));
+      const healPct = (sk.heal || 0) * (1 + 0.2 * (lv - 1));
+
+      if (sk.heal) {
+          let healed = Math.min(st.hpMax - S.hp, Math.floor(st.hpMax * healPct));
+          S.hp += healed;
+          socket.emit('toast', `💚 Вы исцелили себя на ${healed} HP!`);
+      }
+      else if (sk.type === 'buff') {
+          if (!S.buffs) S.buffs = {};
+          const buffValues = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
+          S.buffs[sk.buff] = buffValues[lv] || 30;
+          S.buffs[sk.buff + 'Time'] = Date.now() + (10 + lv * 5) * 1000;
+          socket.emit('toast', `✨ Вы применили ${sk.name}!`);
+      }
+      else if (sk.type === 'massheal') {
+          const healed = Math.floor(st.hpMax * healPct);
+          S.hp = Math.min(st.hpMax, S.hp + healed);
+          socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
+      }
+      else {
+          const target = activeRifts[myCharId].mob;
+          if (target) {
+              if (sk.aoe) {
+                  let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
+                  target.hp = Math.max(0, target.hp - dmg);
+                  // ⚡ ИСПРАВЛЕНО: добавлен maxHp
+                  socket.emit('rift_monster_hit', { dmg, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
+                  
+                  if (target.hp <= 0) {
+                      target.dead = true;
+                      await handleRiftMobDeath(myCharId, activeRifts[myCharId]);
+                  }
+              } else {
+                  const hits = sk.hits || 1;
+                  let totalDmg = 0;
+                  let anyCrit = false;
+
+                  for (let i = 0; i < hits; i++) {
+                      let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
+                      const crit = Math.random() < st.crit;
+                      if (crit) { dmg = Math.round(dmg * 1.7); anyCrit = true; }
+                      totalDmg += dmg;
+                  }
+
+                  target.hp = Math.max(0, target.hp - totalDmg);
+                  // ⚡ ИСПРАВЛЕНО: добавлен maxHp
+                  socket.emit('rift_monster_hit', { dmg: totalDmg, isCrit: anyCrit, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
+                  
+                  if (target.hp <= 0) { 
+                      target.dead = true; 
+                      await handleRiftMobDeath(myCharId, activeRifts[myCharId]); 
+                  }
+              }
+              socket.emit('toast', `✨ ${sk.name} наносит урон!`);
+          }
+      }
+
+      await savePlayer(S);
+      socket.emit('player_state', publicState(S));
+  };
+
+  socket.on('intent:use_skill', handleSkillUse);
+  socket.on('use_skill', handleSkillUse);
+  // =========================================================================
+
+  // ================= КУЗНИЦА (ПОВЫШЕНИЕ ТИРА) =================
+  socket.on('intent:forge_item', async (data) => {
+    const charId = socket.data.charId; 
+    const S = players[charId];
+    if (!S) return;
+
+    let item = null;
+    if (data.isEquipped && data.slot) { item = S.equip[data.slot]; } 
+    else if (data.index !== null && data.index !== undefined) { item = S.inv[Number(data.index)]; }
+
+    if (!item) return socket.emit('toast', '❌ Предмет не найден!');
+    if (item.tier >= 6) return socket.emit('toast', '❌ Максимальный тир!');
+
+    const statSum = (item.atk || 0) + (item.def || 0) + (item.hp || 0) + (item.luck || 0) * 3;
+    const cost = { gold: Math.floor(50 + (item.tier * 20) + (statSum * 0.05)), skull: 5 + (item.tier * 2) };
+
+    const step = S.tutorial ? TUTORIAL_STEPS[S.tutorial.step] : null;
+    const isFreeForge = (S.tutorial && S.tutorial.status === 'active' && step && step.id === 'forge' && !S.flags?.freeForgeUsed);
+
+    if (isFreeForge) {
+        S.flags = S.flags || {};
+        S.flags.freeForgeUsed = true;
+        socket.emit('toast', '🎓 Бесплатная ковка (обучение)!');
+    } else {
+        if (S.silver < cost.gold) return socket.emit('toast', '❌ Не хватает серебра!');
+        if ((S.materials.skull || 0) < cost.skull) return socket.emit('toast', '❌ Не хватает черепов!');
+        S.silver -= cost.gold;
+        S.materials.skull -= cost.skull;
+    }
+
+    item.tier += 1;
+    item.name = item.name.replace(/\+\d+$/, `+${item.tier}`);
+    item.atk = Math.ceil((item.atk || 0) * 1.1);
+    item.def = Math.ceil((item.def || 0) * 1.1);
+    item.hp = Math.ceil((item.hp || 0) * 1.1);
+    if (item.luck) item.luck = Math.ceil(item.luck * 1.1);
+
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S));
+    socket.emit('toast', `✅ Предмет улучшен до +${item.tier}!`);
+  });
+
+  // ================= ОТКРЫТИЕ ШКАТУЛКИ =================
+  socket.on('intent:open_chest', async (data) => {
+    const charId = socket.data.charId; 
+    const S = players[charId];
+    if (!S) return;
+
+    const idx = Number(data.index);
+    const chest = S.inv[idx];
+    if (!chest || (chest.name !== 'Шкатулка с сокровищами' && !chest.chestTier)) {
+      return socket.emit('toast', '❌ Это не шкатулка!');
+    }
+
+    if (chest.count && chest.count > 1) { chest.count--; } else { S.inv.splice(idx, 1); }
+
+    let rewardText = "";
+
+    if (chest.name === 'Шкатулка с сокровищами') {
+        S.silver += 300; 
+        S.totalGold += 300;
+        S.materials.skull = (S.materials.skull || 0) + 20;
+        S.pot.hp = (S.pot.hp || 0) + 2;
+        S.pot.mp = (S.pot.mp || 0) + 2;
+        rewardText = "+3🪙, +20💀, +2🧪 HP, +2🔷 MP";
+    } else {
+        const tier = chest.chestTier || 1; 
+
+        if (tier === 1) { 
+            S.silver += 500; 
+            S.materials.skull += 100;
+            const stones = ['stone_dark', 'stone_light', 'stone_ice'];
+            for(let i=0;i<3;i++) { const st = stones[Math.floor(Math.random() * stones.length)]; S.materials[st] = (S.materials[st] || 0) + 1; }
+            rewardText = "+5🪙, +100💀, 3 камня (тьмы/света/льда)";
+        } else if (tier === 2) { 
+            S.silver += 1000; 
+            S.materials.skull += 150;
+            const stones = ['stone_dark', 'stone_light', 'stone_fire', 'stone_ice', 'stone_storm', 'stone_blood'];
+            for(let i=0;i<6;i++) { const st = stones[Math.floor(Math.random() * stones.length)]; S.materials[st] = (S.materials[st] || 0) + 1; }
+            rewardText = "+10🪙, +150💀, 6 случайных камней";
+        } else if (tier === 3) { 
+            S.silver += 1500; 
+            S.materials.skull += 200;
+            const allStones = ['stone_dark','stone_light','stone_ice','stone_fire','stone_storm','stone_blood'];
+            allStones.forEach(st => S.materials[st] = (S.materials[st] || 0) + 2);
+            rewardText = "+15🪙, +200💀, по 2 каждого камня";
+        }
+    }
+
+    await savePlayer(S);
+    socket.emit('player_state', publicState(S));
+    socket.emit('toast', `🎁 ${chest.name} открыта: ${rewardText}!`);
+  });
+
+  // ================= ВЫХОД ИЗ БОЯ =================
+  socket.on('intent:leave_combat', async () => {
+    const charId = socket.data.charId;
+    
+    for (const pId in parties) {
+        const party = parties[pId];
+        if (party.members && party.members.some(m => m.id === charId)) {
+            if (party.status === 'in_progress') party.status = 'finished';
+            party.members = party.members.filter(m => m.id !== charId);
+            if (party.enemyInterval) clearInterval(party.enemyInterval);
+            if (party.members.length === 0) delete parties[pId];
+            
+            if (supabase) {
+                if (parties[pId]) {
+                    supabase.from('active_parties').upsert({ id: pId, data: parties[pId] }).then();
+                } else {
+                    supabase.from('active_parties').delete().eq('id', pId).then();
+                }
+            }
+        }
+    }
+    socket.emit('left_success'); 
+  });
+
+}; // Закрывающая скобка

@@ -1,11 +1,9 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-// ⚡ ДОБАВЛЕН TUTORIAL_STEPS В ИМПОРТ
 const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES, TUTORIAL_STEPS } = require('./gameData.js');
 const { createClient } = require('@supabase/supabase-js'); 
 
-// ⚡ НОВЫЕ ПОДКЛЮЧЕНИЯ ДЛЯ СЕРВЕРНОЙ АРХИТЕКТУРЫ
 const registerIntents = require('./intents.js');
 const { publicState } = require('./playerState.js');
 const rateLimit = require('./rateLimit.js');
@@ -28,7 +26,6 @@ const activeCrafts = {};
 const activeWorkshop = {}; 
 const auctionLots = {}; 
 
-// ⚡ ФУНКЦИЯ УТОМЛЕНИЯ ДЛЯ СЕРВЕРА
 function applyFatigue(p) {
     const now = Date.now();
     if (!p.lastAttackTime) p.lastAttackTime = 0;
@@ -51,7 +48,6 @@ let worldBoss = {
 };
 let worldBossAttackInterval = null;
 
-// ================= ⚡ ИСПРАВЛЕННАЯ ФУНКЦИЯ СОХРАНЕНИЯ =================
 async function savePlayer(S) {
     if (!S || !S.charId) return;
     
@@ -75,7 +71,6 @@ async function savePlayer(S) {
     if (s) s.emit('player_state', publicState(S));
 }
 
-// ================= ЗАГРУЗКА ДАННЫХ =================
 async function loadAllDataFromDB() {
     if (!supabase) return;
     try {
@@ -98,20 +93,13 @@ async function loadAllDataFromDB() {
     }
 }
 loadAllDataFromDB();
-// ⚡ ОЧИСТКА СТАРЫХ СООБЩЕНИЙ ЧАТА (СТАРШЕ 3 ЧАСОВ)
+
 async function cleanupOldMessages() {
     if (!supabase) return;
     try {
         const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
-        
-        const { error } = await supabase
-            .from('tavern_messages')
-            .delete()
-            .lt('created_at', threeHoursAgo);
-
-        if (error) {
-            console.error('❌ Ошибка очистки старых сообщений:', error.message);
-        }
+        const { error } = await supabase.from('tavern_messages').delete().lt('created_at', threeHoursAgo);
+        if (error) console.error('❌ Ошибка очистки старых сообщений:', error.message);
     } catch (e) {
         console.error('❌ Критическая ошибка при очистке чата:', e.message);
     }
@@ -123,7 +111,6 @@ startAuctionCleanup(io, {
     players, savePlayer, supabase, auctionLots, publicState
 });
 
-// Синхронизация с БД каждые 5 секунд
 setInterval(async () => {
     if (!supabase) return;
     try {
@@ -146,7 +133,6 @@ setInterval(async () => {
     } catch (e) {}
 }, 5000);
 
-// ================= МИРОВОЙ БОСС =================
 function spawnWorldBoss() {
     if (worldBoss.active) return; 
 
@@ -195,7 +181,6 @@ function spawnWorldBoss() {
 }
 setTimeout(spawnWorldBoss, 10000);
 
-// ================= ГЕНЕРАЦИЯ ЛУТА =================
 function generateFinalLoot(party) {
     const d = party.dungeonData || {};
     const diffKey = party.difficulty || 'bronze';
@@ -287,7 +272,6 @@ function distributeLootServer(party) {
     if (supabase) supabase.from('active_parties').delete().eq('id', party.id).then();
 }
 
-// ================= СОКЕТЫ =================
 io.on('connection', (socket) => {
 
     socket.use((packet, next) => {
@@ -503,7 +487,6 @@ io.on('connection', (socket) => {
         }
     });
 
-    // КУЗНИЦА
     socket.on('start_craft', (data) => {
         const charId = socket.data.charId;
         const p = players[charId];
@@ -561,7 +544,6 @@ io.on('connection', (socket) => {
         }, CRAFT_TIME);
     });
 
-    // МАСТЕРСКАЯ
     socket.on('start_workshop', (data) => {
         const charId = socket.data.charId;
         const p = players[charId];
@@ -643,7 +625,6 @@ io.on('connection', (socket) => {
         socket.emit('workshop_canceled');
     });
 
-    // ================= ГРУППЫ И БОЙ =================
     socket.on('get_online_players', () => {
         const myCharId = socket.data.charId;
         if (!myCharId) return;
@@ -1258,7 +1239,6 @@ io.on('connection', (socket) => {
     });
 });
 
-// ================= ЛОГИКА БОЯ (СЕРВЕРНАЯ) =================
 function spawnWave(party) {
     if (party.status !== 'in_progress') return;
     const d = party.dungeonData;
@@ -1676,7 +1656,6 @@ function startEnemyTurnLoop(partyId) {
 function broadcastToParty(party, event, data) {
     let cleanData = data;
 
-    // Если мы отправляем обновление группы
     if (event === 'party_updated') {
         const isWaiting = party.status === 'waiting';
         
@@ -1684,10 +1663,17 @@ function broadcastToParty(party, event, data) {
             id: party.id, leaderId: party.leaderId, leaderName: party.leaderName,
             members: party.members.map(m => {
                 if (isWaiting) {
-                    // ⚡ В ЛОББИ отдаем ПОЛНЫЙ профиль для просмотра
-                    return { ...m }; // Объект m уже содержит equip и stats, так как мы их туда положили
+                    // ⚡ Берем свежие данные из памяти players, чтобы отдать полный профиль
+                    const p = players[m.id] || {};
+                    return {
+                        id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl,
+                        cls: m.cls, race: m.race, dead: m.dead, offline: m.offline,
+                        equip: p.equip || {},
+                        stats: p.stats || {},
+                        calculatedStats: calcStats(p)
+                    };
                 } else {
-                    // ⚡ В БОЮ отдаем ТОЛЬКО нужное, чтобы не было зацикливания
+                    // ⚡ В БОЮ отдаем ТОЛЬКО нужное
                     return {
                         id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl, 
                         cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef
@@ -1699,9 +1685,7 @@ function broadcastToParty(party, event, data) {
             enemies: party.enemies, bossPhase: party.bossPhase, bossTurn: party.bossTurn, healBoss: party.healBoss
         };
     } 
-    // Если это старт боя или синхронизация
     else if (event === 'dungeon_started' || event === 'sync_battle_state') {
-        // В бою мы всегда очищаем данные от equip и stats
         const cleanMembers = party.members.map(m => ({
             id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl, 
             cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef

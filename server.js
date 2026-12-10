@@ -55,10 +55,8 @@ let worldBossAttackInterval = null;
 async function savePlayer(S) {
     if (!S || !S.charId) return;
     
-    // Синхронизируем память
     players[S.charId] = S;
     
-    // Сохраняем в Supabase и ЖДЕМ ответа
     if (supabase) {
         try { 
             const { error } = await supabase.from('players').upsert({ 
@@ -67,15 +65,12 @@ async function savePlayer(S) {
             }); 
             if (error) {
                 console.error('❌ ОШИБКА БАЗЫ ДАННЫХ:', error.message);
-            } else {
-                console.log('✅ Данные сохранены в базу для:', S.charId);
             }
         } catch(e) { 
             console.error('❌ КРИТИЧЕСКАЯ ОШИБКА:', e.message); 
         }
     }
     
-    // Отправляем обновленное состояние клиенту
     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === S.charId);
     if (s) s.emit('player_state', publicState(S));
 }
@@ -109,7 +104,6 @@ async function cleanupOldMessages() {
     try {
         const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
         
-        // Удаляем сообщения из таблицы tavern_messages, которые старше 3 часов
         const { error } = await supabase
             .from('tavern_messages')
             .delete()
@@ -117,18 +111,14 @@ async function cleanupOldMessages() {
 
         if (error) {
             console.error('❌ Ошибка очистки старых сообщений:', error.message);
-        } else {
-            console.log('🧹 Старые сообщения (старше 3 часов) успешно удалены из БД.');
         }
     } catch (e) {
         console.error('❌ Критическая ошибка при очистке чата:', e.message);
     }
 }
 
-// Запускаем очистку каждый час (3600000 мс)
 setInterval(cleanupOldMessages, 60 * 60 * 1000);
 
-// ⚡ Запуск периодической очистки просроченных лотов аукциона (раз в минуту)
 startAuctionCleanup(io, {
     players, savePlayer, supabase, auctionLots, publicState
 });
@@ -166,7 +156,6 @@ function spawnWorldBoss() {
         name: "Древний Ужас", icon: "👁️", atk: 500, def: 20
     };
     io.emit('world_boss_spawned', worldBoss);
-    console.log('🚨 МИРОВОЙ БОСС ПОЯВИЛСЯ!');
 
     if (worldBossAttackInterval) clearInterval(worldBossAttackInterval);
     worldBossAttackInterval = setInterval(() => {
@@ -301,12 +290,9 @@ function distributeLootServer(party) {
 // ================= СОКЕТЫ =================
 io.on('connection', (socket) => {
 
-    
-    // ⚡ RATE LIMIT (Защита от спама)
     socket.use((packet, next) => {
         const name = packet[0];
         if (name === 'set_char_id' || name === 'load_player') return next();
-        // ⚡ ДОБАВЛЕНО: исключения для аукциона и чата
         if (name.startsWith('auction:') || name === 'get_chat_history' || name === 'send_chat_message') return next();
         
         const charId = socket.data.charId;
@@ -316,17 +302,14 @@ io.on('connection', (socket) => {
         next();
     });
 
-    // ⚡ РЕГИСТРАЦИЯ НОВЫХ ИНТЕНТОВ (Создание персонажа и т.д.)
     registerIntents(io, socket, {
         players, savePlayer, supabase, parties, auctionLots, worldBoss, activeCrafts, activeWorkshop, battles: {} 
     });
 
-    // ⚡ РЕГИСТРАЦИЯ АУКЦИОНА (полностью серверный)
     registerAuctionIntents(io, socket, {
         players, savePlayer, supabase, auctionLots, publicState
     });
 
-    // ⚡ ВОССТАНОВЛЕНИЕ ИГРОКА В ГРУППЕ ПРИ ПЕРЕЗАГРУЗКЕ
     socket.on('set_char_id', (charId) => { 
         socket.data.charId = charId; 
         
@@ -337,9 +320,7 @@ io.on('connection', (socket) => {
                 member.socketId = socket.id;
                 member.offline = false;
                 socket.join(pId);
-                console.log(`🔄 Игрок ${charId} восстановлен в группе ${pId}`);
                 
-                // Отправляем данные группы клиенту
                 socket.emit('party_updated', party);
                 if (party.status === 'in_progress') {
                     socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
@@ -350,27 +331,23 @@ io.on('connection', (socket) => {
         }
     });
     
-    // ⚡ ПОЛУЧЕНИЕ ИСТОРИИ ЧАТА (Таверна, Аукцион или Группа)
     socket.on('get_chat_history', async (channel) => {
-        // ⚡ Если это чат группы — отдаем пустой массив, так как история хранится только в памяти
         if (channel.startsWith('party_')) {
             return socket.emit('chat_history', { channel, messages: [] });
         }
 
         if (!supabase) return socket.emit('chat_history', { channel, messages: [] });
         
-       const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
-
-const { data, error } = await supabase
-    .from('tavern_messages')
-    .select('*')
-    .eq('channel', channel)
-    .gt('created_at', threeHoursAgo) // ⚡ Берем только сообщения за последние 3 часа
-    .order('created_at', { ascending: false })
-    .limit(50);
+        const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+        const { data, error } = await supabase
+            .from('tavern_messages')
+            .select('*')
+            .eq('channel', channel)
+            .gt('created_at', threeHoursAgo)
+            .order('created_at', { ascending: false })
+            .limit(50);
 
         if (error) {
-            console.error('❌ Ошибка загрузки чата:', error);
             return socket.emit('chat_history', { channel, messages: [] });
         }
 
@@ -378,7 +355,6 @@ const { data, error } = await supabase
         socket.emit('chat_history', { channel, messages });
     });
 
-    // ⚡ ОТПРАВКА СООБЩЕНИЯ В ЧАТ
     socket.on('send_chat_message', async (data) => {
         const { channel, text } = data;
         const charId = socket.data.charId;
@@ -386,7 +362,6 @@ const { data, error } = await supabase
         
         if (!p || !text || !text.trim()) return;
 
-        // Проверка оплаты
         if (channel === 'tavern') {
             if (!p.materials) p.materials = {};
             if (!p.materials.skull || p.materials.skull < 1) {
@@ -404,29 +379,23 @@ const { data, error } = await supabase
             channel: channel
         };
 
-        // Запись в базу (ТОЛЬКО для глобальных чатов)
         if (supabase && !channel.startsWith('party_')) {
             const { error } = await supabase.from('tavern_messages').insert([msg]);
             if (error) {
-                console.error('❌ Ошибка записи в чат Supabase:', error);
                 return socket.emit('toast', '❌ Ошибка сервера при отправке сообщения.');
             }
         }
         
-        // Списываем ресурсы
         if (channel === 'tavern') p.materials.skull -= 1;
         else if (channel === 'auction') p.silver -= 5;
 
-        // ⚡ РАССЫЛКА
         if (channel.startsWith('party_')) {
             const partyId = channel.replace('party_', '');
             const party = parties[partyId];
             if (party) {
-                // Отправляем ТОЛЬКО участникам этой группы
                 broadcastToParty(party, 'new_chat_message', msg);
             }
         } else {
-            // Глобальные чаты (таверна, аукцион)
             io.emit('new_chat_message', msg); 
         }
         
@@ -434,7 +403,6 @@ const { data, error } = await supabase
         await savePlayer(p);
     });
 
-    // ⚡ ИСПРАВЛЕННАЯ ЗАГРУЗКА ПЕРСОНАЖА
     socket.on('load_player', async (charId) => {
         if (!supabase) return;
         try {
@@ -447,9 +415,7 @@ const { data, error } = await supabase
         } catch (e) { socket.emit('player_state', null); }
     });
 
-    socket.on('save_player', (playerData) => {
-        // ВРЕМЕННО: Клиент больше не может сохранять данные напрямую.
-    });
+    socket.on('save_player', () => {});
 
     socket.on('get_world_boss_status', () => { socket.emit('world_boss_status', worldBoss); });
 
@@ -553,7 +519,6 @@ const { data, error } = await supabase
         else if(prefix === 'ice') cost = { iron_ingot:150, copper_ingot:100, skull:1300, scrap:700, stone_ice:200 };
         else if(prefix === 'storm') cost = { iron_ingot:200, copper_ingot:150, skull:1400, scrap:700, dust:500, stone_storm:200 };
 
-        // ⚡ Проверка на бесплатную ковку (обучение)
         const step = p.tutorial ? TUTORIAL_STEPS[p.tutorial.step] : null;
         const isFreeForge = (p.tutorial && p.tutorial.status === 'active' && step && step.id === 'forge' && !p.flags?.freeForgeUsed);
 
@@ -679,102 +644,85 @@ const { data, error } = await supabase
     });
 
     // ================= ГРУППЫ И БОЙ =================
-    // ================= СИСТЕМА ПРИГЛАШЕНИЙ В ГРУППУ =================
+    socket.on('get_online_players', () => {
+        const myCharId = socket.data.charId;
+        if (!myCharId) return;
 
-// 1. Отправляем клиенту список игроков онлайн
-socket.on('get_online_players', () => {
-    const myCharId = socket.data.charId;
-    if (!myCharId) return;
+        const onlinePlayers = [];
+        
+        for (const [id, p] of Object.entries(players)) {
+            if (id === myCharId) continue;
 
-    const onlinePlayers = [];
-    
-    // Проходим по всем известным серверу игрокам
-    for (const [id, p] of Object.entries(players)) {
-        if (id === myCharId) continue; // Себя не показываем
-
-        // Проверяем, есть ли у игрока активное соединение (он в сети)
-        const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === id);
-        if (s) {
-            // Проверяем, не находится ли он уже в какой-то группе
-            const isInParty = Object.values(parties).some(party => party.members.some(m => m.id === id));
-            
-            onlinePlayers.push({
-                id: p.charId,
-                name: p.name,
-                lvl: p.lvl,
-                cls: p.cls,
-                inParty: isInParty
-            });
+            const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === id);
+            if (s) {
+                const isInParty = Object.values(parties).some(party => party.members.some(m => m.id === id));
+                
+                onlinePlayers.push({
+                    id: p.charId,
+                    name: p.name,
+                    lvl: p.lvl,
+                    cls: p.cls,
+                    inParty: isInParty
+                });
+            }
         }
-    }
-    socket.emit('online_players_list', { players: onlinePlayers });
-});
-
-// 2. Отправка приглашения конкретному игроку
-socket.on('send_party_invite', (data) => {
-    const { targetId, partyId } = data;
-    const party = parties[partyId];
-    
-    if (!party) return socket.emit('toast', '❌ Группа не найдена!');
-    if (party.members.length >= 5) return socket.emit('toast', '❌ Группа уже заполнена! (Макс 5)');
-    
-    const inviter = players[socket.data.charId];
-    const targetSocket = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === targetId);
-    
-    if (!targetSocket) return socket.emit('toast', '❌ Игрок уже вышел из игры!');
-    
-    // Проверяем, не в группе ли он уже
-    const isInParty = Object.values(parties).some(p => p.members.some(m => m.id === targetId));
-    if (isInParty) return socket.emit('toast', '❌ Этот игрок уже состоит в другой группе!');
-
-    const d = DUNGEONS.find(x => x.id === party.dungeonId);
-    
-    // Отправляем приглашение целевому игроку
-    targetSocket.emit('party_invite_received', {
-        partyId: party.id,
-        inviterName: inviter ? inviter.name : 'Игрок',
-        dungeonName: d ? d.name : 'Неизвестно'
-    });
-});
-
-// 3. Ответ на приглашение (Принять / Отклонить)
-socket.on('respond_party_invite', (data) => {
-    const { partyId, accept } = data;
-    const charId = socket.data.charId;
-    
-    if (!accept) {
-        // Если отклонил, просто ничего не делаем
-        return;
-    }
-
-    const party = parties[partyId];
-    if (!party) return socket.emit('toast', '❌ Группа уже распалась.');
-    if (party.status !== 'waiting') return socket.emit('toast', '❌ Группа уже начала бой.');
-    if (party.members.length >= 5) return socket.emit('toast', '❌ Группа внезапно заполнилась.');
-
-    const p = players[charId];
-    if (!p) return;
-    if (party.members.some(m => m.id === charId)) return; // Уже в группе
-
-    // Добавляем игрока в группу
-    const st = calcStats(p);
-    party.members.push({
-        id: p.charId, socketId: socket.id, name: p.name,
-        hp: p.hp, maxHp: st.hpMax, lvl: p.lvl,
-        cls: p.cls, race: p.race, stats: p.stats || {},
-        equip: p.equip || {}, offline: false, dead: false, shadowBuff: false, lightShield: false
+        socket.emit('online_players_list', { players: onlinePlayers });
     });
 
-    // Подключаем сокет к комнате группы
-    socket.join(partyId);
+    socket.on('send_party_invite', (data) => {
+        const { targetId, partyId } = data;
+        const party = parties[partyId];
+        
+        if (!party) return socket.emit('toast', '❌ Группа не найдена!');
+        if (party.members.length >= 5) return socket.emit('toast', '❌ Группа уже заполнена! (Макс 5)');
+        
+        const inviter = players[socket.data.charId];
+        const targetSocket = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === targetId);
+        
+        if (!targetSocket) return socket.emit('toast', '❌ Игрок уже вышел из игры!');
+        
+        const isInParty = Object.values(parties).some(p => p.members.some(m => m.id === targetId));
+        if (isInParty) return socket.emit('toast', '❌ Этот игрок уже состоит в другой группе!');
+
+        const d = DUNGEONS.find(x => x.id === party.dungeonId);
+        
+        targetSocket.emit('party_invite_received', {
+            partyId: party.id,
+            inviterName: inviter ? inviter.name : 'Игрок',
+            dungeonName: d ? d.name : 'Неизвестно'
+        });
+    });
+
+    socket.on('respond_party_invite', (data) => {
+        const { partyId, accept } = data;
+        const charId = socket.data.charId;
+        
+        if (!accept) return;
+
+        const party = parties[partyId];
+        if (!party) return socket.emit('toast', '❌ Группа уже распалась.');
+        if (party.status !== 'waiting') return socket.emit('toast', '❌ Группа уже начала бой.');
+        if (party.members.length >= 5) return socket.emit('toast', '❌ Группа внезапно заполнилась.');
+
+        const p = players[charId];
+        if (!p) return;
+        if (party.members.some(m => m.id === charId)) return;
+
+        const st = calcStats(p);
+        party.members.push({
+            id: p.charId, socketId: socket.id, name: p.name,
+            hp: p.hp, maxHp: st.hpMax, lvl: p.lvl,
+            cls: p.cls, race: p.race, stats: p.stats || {},
+            equip: p.equip || {}, offline: false, dead: false, shadowBuff: false, lightShield: false
+        });
+
+        socket.join(partyId);
+        
+        socket.emit('join_success', party);
+        broadcastToParty(party, 'party_updated', party);
+        if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
+    });
     
-    // Отправляем успех новому игроку
-    socket.emit('join_success', party);
-    
-    // Обновляем состояние группы у всех участников
-    broadcastToParty(party, 'party_updated', party);
-    if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
-});
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
@@ -855,7 +803,6 @@ socket.on('respond_party_invite', (data) => {
         }
     });
 
-    // ⚡ СОЛО-ПОДЗЕМЕЛЬЕ (Создает группу из 1 человека)
     socket.on('start_solo_dungeon', (data) => {
         socket.data.charId = data.charId;
         const p = players[data.charId];
@@ -863,7 +810,7 @@ socket.on('respond_party_invite', (data) => {
 
         const st = calcStats(p);
         const partyId = 'P_' + Date.now() + '_' + Math.floor(Math.random()*1000);
-           // ⚡ ЕСЛИ ЭТО ЗАКАЗ (БОСС 1 НА 1)
+           
         if (data.isBounty && data.quest) {
             const q = data.quest;
             parties[partyId] = {
@@ -892,7 +839,6 @@ socket.on('respond_party_invite', (data) => {
             
             socket.join(partyId);
             
-            // ⚡ Отправляем событие, которое клиент поймет как "личный бой"
             socket.emit('bounty_started', { 
                 battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name } 
             });
@@ -921,7 +867,7 @@ socket.on('respond_party_invite', (data) => {
         spawnWave(party);
         socket.emit('dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name, wave: 1 } });
         startEnemyTurnLoop(partyId);
-        startRegenLoop(partyId); // ⚡ Запуск регенерации
+        startRegenLoop(partyId);
     });
 
     socket.on('start_dungeon', (partyId) => {
@@ -945,7 +891,7 @@ socket.on('respond_party_invite', (data) => {
             battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name, wave: 1 } 
         });
         startEnemyTurnLoop(partyId);
-        startRegenLoop(partyId); // ⚡ Запуск регенерации
+        startRegenLoop(partyId);
         if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
     });
 
@@ -958,7 +904,6 @@ socket.on('respond_party_invite', (data) => {
         socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
     });
 
-    // --- АТАКА ИГРОКА (С УЧЕТОМ ВСЕХ СЕТОВ И УТОМЛЕНИЯ) ---
     socket.on('player_attack', (data) => {
         const charId = socket.data.charId || data.charId;
         const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
@@ -977,25 +922,22 @@ socket.on('respond_party_invite', (data) => {
         if (party.bossPhase && party.invuln && enemy.boss) return; 
 
         const p = players[charId]; 
-        if (!p) return; // Защита от пустого игрока
+        if (!p) return;
         
-        // ⚡ ПРИМЕНЯЕМ УТОМЛЕНИЕ
         let atkValue = applyFatigue(p); 
         let critValue = calcStats(p).crit;
 
         if (attacker.buffAtk) atkValue += attacker.buffAtk;
 
         let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
-        // ⚡ ЗАЩИТА МОБА НЕ МОЖЕТ БЫТЬ МЕНЬШЕ 0
         let enemyDef = enemy.def || 0;
         let dmg = Math.max(1, Math.round(baseDmg - enemyDef * 0.5)); 
 
         const isCrit = Math.random() < critValue; 
         if (isCrit) dmg = Math.floor(dmg * 1.7);
 
-        // Сет Тени
         if (attacker.shadowBuff) {
-            const shadowSet = getSetBonus(attacker.equip, 'Тёмный');
+            const shadowSet = getSetBonus(p.equip, 'Тёмный');
             if (shadowSet.bonus > 0) {
                 dmg = Math.floor(dmg * (1 + shadowSet.bonus));
                 broadcastToParty(party, 'system_msg', { text: `🌑 ${attacker.name} наносит усиленный удар из тени!` });
@@ -1005,16 +947,14 @@ socket.on('respond_party_invite', (data) => {
 
         enemy.hp = Math.max(0, enemy.hp - dmg);
         
-        // Сет Крови
-        const bloodSet = getSetBonus(attacker.equip, 'Кровавый');
+        const bloodSet = getSetBonus(p.equip, 'Кровавый');
         if (bloodSet.bonus > 0) {
             const healAmt = Math.floor(dmg * bloodSet.bonus);
-            const maxHp = attacker.maxHp || calcStats(attacker).hpMax;
+            const maxHp = attacker.maxHp || calcStats(p).hpMax;
             attacker.hp = Math.min(maxHp, attacker.hp + healAmt);
             broadcastToParty(party, 'system_msg', { text: `🩸 ${attacker.name} восстанавливает ${healAmt} HP!` });
         }
 
-        // Сет Грозы (Электрошок)
         if (attacker.stormChargeActive) {
             attacker.stormChargeActive = false;
             const shockDmg = Math.floor(dmg * attacker.stormShockBonus);
@@ -1024,7 +964,6 @@ socket.on('respond_party_invite', (data) => {
             });
         }
 
-        // Сет Льда (Голем)
         if (attacker.iceGolem && !attacker.iceGolem.dead) {
             const gDmg = Math.max(1, Math.round(attacker.iceGolem.atk * (0.8 + Math.random() * 0.4) - (enemy.def || 0) * 0.3));
             enemy.hp = Math.max(0, enemy.hp - gDmg);
@@ -1046,7 +985,6 @@ socket.on('respond_party_invite', (data) => {
                 broadcastToParty(party, 'player_hit', { targetId: attacker.id, newHp: attacker.hp, isDead: attacker.dead, attackerName: `${enemy.name} (Взрыв)`, dmg: bDmg });
             }
             
-            // ⚡ НАЧИСЛЕНИЕ НАГРАДЫ ЗА УБИЙСТВО МОБА
             const goldReward = enemy.gold || 10;
             const xpReward = enemy.xp || 5;
             const dropPot = Math.random() < 0.4;
@@ -1059,7 +997,6 @@ socket.on('respond_party_invite', (data) => {
                 p.pot.hp = (p.pot.hp || 0) + 1;
             }
             
-            // Проверка на левел-ап
             const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
             while (p.xp >= XP_NEED(p.lvl)) {
                 p.xp -= XP_NEED(p.lvl);
@@ -1077,7 +1014,6 @@ socket.on('respond_party_invite', (data) => {
         checkWaveCleared(party);
     });
 
-    // --- СКИЛЛЫ (С УЧЕТОМ ВСЕХ СЕТОВ) ---
     const handleSkillUse = async (data) => { 
         const charId = socket.data.charId || data.charId;
         const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
@@ -1109,7 +1045,6 @@ socket.on('respond_party_invite', (data) => {
         
         socket.emit('player_state', publicState(p));
 
-        // 1. ЛЕЧЕНИЕ
         if (sk.heal || sk.type === 'massheal') {
             const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));
             if (sk.type === 'massheal') {
@@ -1128,7 +1063,6 @@ socket.on('respond_party_invite', (data) => {
             return;
         }
 
-        // 2. БАФФЫ
         if (sk.type === 'buff') {
             if (sk.buff === 'atk') attacker.buffAtk = sk.val;
             if (sk.buff === 'def') attacker.buffDef = sk.val;
@@ -1136,7 +1070,6 @@ socket.on('respond_party_invite', (data) => {
             return;
         }
 
-        // 3. АОЕ УРОН
         if (sk.type === 'aoe' || sk.aoe === true) {
             const mult = sk.mult || 1.0;
             broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} использует ${sk.icon} ${sk.name} по всем врагам!` });
@@ -1160,7 +1093,6 @@ socket.on('respond_party_invite', (data) => {
             return;
         }
 
-        // 4. ОДИНОЧНЫЙ УРОН И DOT
         let enemy = party.enemies.find(e => (e.id === data.enemyId || e.id === data.targetId) && e.hp > 0);
         if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
         if (!enemy) return;
@@ -1188,7 +1120,6 @@ socket.on('respond_party_invite', (data) => {
         } else if (enemy.hp === 0 && enemy.count <= 1) {
             enemy.dead = true;
             
-            // ⚡ НАЧИСЛЕНИЕ НАГРАДЫ ЗА УБИЙСТВО МОБА (УМЕНИЕМ)
             const goldReward = enemy.gold || 10;
             const xpReward = enemy.xp || 5;
             const dropPot = Math.random() < 0.4;
@@ -1201,7 +1132,6 @@ socket.on('respond_party_invite', (data) => {
                 p.pot.hp = (p.pot.hp || 0) + 1;
             }
             
-            // Проверка на левел-ап
             const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
             while (p.xp >= XP_NEED(p.lvl)) {
                 p.xp -= XP_NEED(p.lvl);
@@ -1219,28 +1149,26 @@ socket.on('respond_party_invite', (data) => {
         checkBossPhase(party, enemy);
         checkWaveCleared(party);
         
-        // --- АКТИВАЦИЯ СЕТОВ ПРИ ИСПОЛЬЗОВАНИИ СКИЛЛА ---
-        const shadowBonus = getSetBonus(attacker.equip, 'Тёмный').bonus;
+        const shadowBonus = getSetBonus(p.equip, 'Тёмный').bonus;
         if (shadowBonus > 0) { attacker.shadowBuff = true; broadcastToParty(party, 'system_msg', { text: `🌑 ${attacker.name} слился с тенью! Следующая атака усилена.` }); }
         
-        const lightBonus = getSetBonus(attacker.equip, 'Светлый').bonus;
+        const lightBonus = getSetBonus(p.equip, 'Светлый').bonus;
         if (lightBonus > 0) { attacker.lightShieldActive = true; attacker.lightShieldBonus = lightBonus; broadcastToParty(party, 'system_msg', { text: `☀️ ${attacker.name} окутан светом! Удар по нему будет ослаблен.` }); }
         
-        const golemBonus = getSetBonus(attacker.equip, 'Ледяной').bonus;
+        const golemBonus = getSetBonus(p.equip, 'Ледяной').bonus;
         if (golemBonus > 0 && (!attacker.iceGolem || attacker.iceGolem.dead) && Math.random() < 0.30) {
             const golemHp = Math.floor(st.hpMax * 0.3);
             attacker.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
             broadcastToParty(party, 'system_msg', { text: `❄️ ${attacker.name} призвал Ледяного Голема!` });
         }
         
-        const fireBonus = getSetBonus(attacker.equip, 'Огненный').bonus;
+        const fireBonus = getSetBonus(p.equip, 'Огненный').bonus;
         if (fireBonus > 0) { attacker.fireShieldActive = true; attacker.fireRecoilBonus = fireBonus; broadcastToParty(party, 'system_msg', { text: `🔥 ${attacker.name} окутан пламенем!` }); }
         
-        const stormBonus = getSetBonus(attacker.equip, 'Грозовой').bonus;
+        const stormBonus = getSetBonus(p.equip, 'Грозовой').bonus;
         if (stormBonus > 0) { attacker.stormChargeActive = true; attacker.stormShockBonus = stormBonus; broadcastToParty(party, 'system_msg', { text: `⚡ ${attacker.name} зарядил электрошок!` }); }
     };
 
-    // ⚡ СЛУШАЕМ ОБА ВАРИАНТА СОБЫТИЙ
     socket.on('intent:use_skill', handleSkillUse);
     socket.on('use_skill', handleSkillUse);
 
@@ -1324,7 +1252,7 @@ socket.on('respond_party_invite', (data) => {
                         if (currentParty.lootTimer) clearTimeout(currentParty.lootTimer);
                         if (supabase) supabase.from('active_parties').delete().eq('id', partyId).then();
                     }
-                }, 300000); // ⚡ Увеличено время до 5 минут
+                }, 300000);
             }
         }
     });
@@ -1410,7 +1338,6 @@ function checkWaveCleared(party) {
             clearInterval(party.enemyInterval);
             if (party.regenInterval) clearInterval(party.regenInterval); 
 
-            // ⚡ ЕСЛИ ЭТО ЗАКАЗ ИЗ ТАВЕРНЫ (МГНОВЕННАЯ НАГРАДА)
             if (party.isBounty && party.bountyQuest) {
                 const q = party.bountyQuest;
                 const p = players[party.leaderId];
@@ -1420,7 +1347,6 @@ function checkWaveCleared(party) {
                     p.totalGold = (p.totalGold || 0) + (q.gold || 0);
                     p.xp += q.xp || 0;
 
-                    // ⚡ ИСПРАВЛЕНИЕ: ОБНОВЛЯЕМ ОБУЧЕНИЕ
                     if (p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
                         const step = TUTORIAL_STEPS[p.tutorial.step];
                         if (step && step.id === 'bounty') {
@@ -1430,25 +1356,22 @@ function checkWaveCleared(party) {
                         }
                     }
                     
-                    // Удаляем квест из активных
                     const qIndex = p.quests.findIndex(x => x.id === q.id);
                     if (qIndex !== -1) p.quests.splice(qIndex, 1);
                     
                     if (supabase) supabase.from('players').upsert({ char_id: p.charId, data: p }).then();
                     
-                    // Отправляем обновление игроку и уведомление
                     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === p.charId);
                     if (s) {
                         s.emit('player_state', publicState(p));
                         s.emit('toast', `🎯 Заказ выполнен! Получено: ${q.gold} серебра, ${q.xp} опыта.`);
-                        s.emit('bounty_finished'); // ⚡ Специальное событие для выхода из боя
+                        s.emit('bounty_finished');
                     }
                 }
                 delete parties[party.id];
                 return;
             }
 
-            // ⚡ ОБЫЧНОЕ ПОДЗЕМЕЛЬЕ (ТВОЙ СТАРЫЙ КОД)
             let lootData = { gold: 100, xp: 50, materials: { skull: 5 }, items: [] };
             try { lootData = generateFinalLoot(party); } catch (e) { console.log("❌ Ошибка при генерации лута:", e.message); }
 
@@ -1545,7 +1468,7 @@ function checkBossPhase(party, boss) {
         }
     }
 }
-// ⚡ НОВАЯ ФУНКЦИЯ РЕГЕНЕРАЦИИ (РАЗ В 10 СЕКУНД)
+
 function startRegenLoop(partyId) {
     const party = parties[partyId];
     if (!party) return;
@@ -1563,9 +1486,7 @@ function startRegenLoop(partyId) {
                 if (p) {
                     const st = calcStats(p);
                     
-                    // ⚡ HP: 2% от максимума (минимум 1)
                     const regenHp = Math.max(1, Math.floor(st.hpMax * 0.02));
-                    // ⚡ MP: ровно 5 единиц (но не больше максимума)
                     const regenMp = 5;
                     
                     const oldHp = m.hp;
@@ -1582,7 +1503,6 @@ function startRegenLoop(partyId) {
                         const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
                         if (s) s.emit('player_state', publicState(p));
 
-                        // ⚡ В лог пишем, сколько реально восстановилось и сколько стало
                         broadcastToParty(party, 'system_msg', { 
                             text: `💚 ${m.name} восстанавливает ${actualHp} HP и ${actualMp} MP (регенерация). Теперь: ${m.hp}/${st.hpMax} HP, ${p.mp}/${st.mpMax} MP.` 
                         });
@@ -1590,9 +1510,8 @@ function startRegenLoop(partyId) {
                 }
             }
         });
-    }, 10000); // ⚡ Раз в 10 секунд
+    }, 10000);
 }
-
 
 function startEnemyTurnLoop(partyId) {
     const party = parties[partyId];
@@ -1607,7 +1526,6 @@ function startEnemyTurnLoop(partyId) {
 
         if (aliveEnemies.length === 0 || alivePlayers.length === 0) return;
 
-        // Обработка DoT (Проклятий) на врагах
         aliveEnemies.forEach(enemy => {
             if (enemy.dot && enemy.dot.turns > 0) {
                 enemy.hp = Math.max(0, enemy.hp - enemy.dot.dmg);
@@ -1619,7 +1537,6 @@ function startEnemyTurnLoop(partyId) {
         checkWaveCleared(party);
         if (party.status !== 'in_progress') return;
 
-        // Босс Жироклык призыв крыс
         if (party.bossPhase && party.enemies[0] && !party.enemies[0].dead && party.enemies[0].name.includes('Жироклык')) {
             party.bossTurn = (party.bossTurn || 0) + 1;
             if (party.bossTurn % 3 === 0) {
@@ -1650,7 +1567,6 @@ function startEnemyTurnLoop(partyId) {
             party.enemies[0].hp = Math.min(party.enemies[0].maxHp, party.enemies[0].hp + healAmt);
         }
 
-        // Жрецы лечат
         aliveEnemies.forEach(f => {
             if (f.priest) {
                 const injured = aliveEnemies.filter(x => x !== f && x.hp < x.maxHp);
@@ -1662,7 +1578,6 @@ function startEnemyTurnLoop(partyId) {
             }
         });
 
-        // Некроманты воскрешают
         aliveEnemies.forEach(f => {
             if (f.necro && !f._revived && Math.random() < 0.3) {
                 const dead = party.enemies.find(x => x.dead && !x.boss);
@@ -1685,7 +1600,6 @@ function startEnemyTurnLoop(partyId) {
             if (party.bossTurn % 7 === 0) isMassive = true;
         }
 
-        // ⚡ СИНХРОНИЗАЦИЯ HP И РАСЧЕТ УРОНА
         const realPlayer = players[target.id];
         const targetStats = realPlayer ? calcStats(realPlayer) : { def: 0 };
         
@@ -1694,7 +1608,6 @@ function startEnemyTurnLoop(partyId) {
         
         if (isMassive) finalDmg = Math.floor(finalDmg * 1.5);
 
-        // --- ЗАЩИТА СЕТОВ (Свет, Огонь, Голем) ---
         if (target.iceGolem && !target.iceGolem.dead && Math.random() < 0.5) {
             const d = Math.max(1, Math.round(enemy.atk * (0.85 + Math.random() * 0.3)));
             target.iceGolem.hp = Math.max(0, target.iceGolem.hp - d);
@@ -1721,24 +1634,21 @@ function startEnemyTurnLoop(partyId) {
             }
         }
 
-        // ⚡ ОТНИМАЕМ HP У ПРАВИЛЬНОГО ОБЪЕКТА
         target.hp = Math.max(0, target.hp - finalDmg);
         if (target.hp === 0) target.dead = true;
 
-        // ⚡ СИНХРОНИЗИРУЕМ С ПАМЯТЬЮ ИГРОКА
         if (realPlayer) {
             realPlayer.hp = target.hp;
             const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === target.id);
             if (s) s.emit('player_state', publicState(realPlayer));
         }
 
-        // ⚡ ЛОГ С ПРАВИЛЬНЫМ УРОНОМ
         broadcastToParty(party, 'player_hit', { 
             targetId: String(target.id), 
             newHp: Number(target.hp) || 0, 
             isDead: !!target.dead, 
             attackerName: String(enemy.name), 
-            dmg: finalDmg, // ⚡ Отправляем реальный урон
+            dmg: finalDmg,
             isMassive: !!isMassive
         });
 
@@ -1756,7 +1666,7 @@ function startEnemyTurnLoop(partyId) {
             party.status = 'finished';
             broadcastToParty(party, 'party_failed');
             clearInterval(party.enemyInterval);
-            if (party.regenInterval) clearInterval(party.regenInterval); // ⚡ Останавливаем регенерацию
+            if (party.regenInterval) clearInterval(party.regenInterval);
         } else {
             checkWaveCleared(party); 
         }
@@ -1764,24 +1674,51 @@ function startEnemyTurnLoop(partyId) {
 }
 
 function broadcastToParty(party, event, data) {
-    if (event === 'party_updated' || event === 'dungeon_started' || event === 'sync_battle_state') {
-        const cleanParty = {
+    let cleanData = data;
+
+    // Если мы отправляем обновление группы
+    if (event === 'party_updated') {
+        const isWaiting = party.status === 'waiting';
+        
+        cleanData = {
             id: party.id, leaderId: party.leaderId, leaderName: party.leaderName,
-            members: party.members, status: party.status, dungeonId: party.dungeonId,
-            difficulty: party.difficulty, currentStage: party.currentStage, wave: party.wave,
+            members: party.members.map(m => {
+                if (isWaiting) {
+                    // ⚡ В ЛОББИ отдаем ПОЛНЫЙ профиль для просмотра
+                    return { ...m }; // Объект m уже содержит equip и stats, так как мы их туда положили
+                } else {
+                    // ⚡ В БОЮ отдаем ТОЛЬКО нужное, чтобы не было зацикливания
+                    return {
+                        id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl, 
+                        cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef
+                    };
+                }
+            }),
+            status: party.status, dungeonId: party.dungeonId, difficulty: party.difficulty, 
+            currentStage: party.currentStage, wave: party.wave,
             enemies: party.enemies, bossPhase: party.bossPhase, bossTurn: party.bossTurn, healBoss: party.healBoss
         };
-        
+    } 
+    // Если это старт боя или синхронизация
+    else if (event === 'dungeon_started' || event === 'sync_battle_state') {
+        // В бою мы всегда очищаем данные от equip и stats
+        const cleanMembers = party.members.map(m => ({
+            id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl, 
+            cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef
+        }));
+
         if (event === 'dungeon_started' && data.battleState) {
-            data.battleState.partyMembers = cleanParty.members;
-            data.battleState.foes = cleanParty.enemies;
-            io.to(party.id).emit(event, data);
+            data.battleState.partyMembers = cleanMembers;
+            data.battleState.foes = party.enemies;
+            cleanData = data;
+        } else if (event === 'sync_battle_state') {
+            cleanData = { foes: party.enemies, partyMembers: cleanMembers };
         } else {
-            io.to(party.id).emit(event, cleanParty);
+            cleanData = { ...data };
         }
-    } else {
-        io.to(party.id).emit(event, data);
     }
+
+    io.to(party.id).emit(event, cleanData);
 }
 
 const PORT = process.env.PORT || 3000;

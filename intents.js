@@ -125,7 +125,7 @@ function safeEmit(socket, event, data) {
 }
 
 module.exports = function registerIntents(io, socket, ctx) {
-  const { players, savePlayer, supabase, parties, battles } = ctx; 
+  const { players, savePlayer, supabase, parties, battles, worldBoss } = ctx; 
 
   function hashPassword(password) {
       return crypto.createHash('sha256').update(password).digest('hex');
@@ -691,91 +691,174 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('toast', toastMsg);
   });
 
+  // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ =================
   const handleSkillUse = async (data) => {
       const myCharId = data.charId || socket.data.charId;
       const S = players[myCharId];
       if (!S) return;
 
-      if (!activeRifts[myCharId]) return; 
+      // ⚡ ПРОВЕРКА: МИРОВОЙ БОСС
+      if (worldBoss && worldBoss.active && worldBoss.playersInFight.includes(myCharId)) {
+          const sk = CLASSES[S.cls].skills.find(s => s.id === data.skillId);
+          if (!sk) return;
 
-      const sk = CLASSES[S.cls].skills.find(s => s.id === data.skillId);
-      if (!sk) return;
-
-      const lv = S.skillLv[sk.id] || 1;
-      if (lv < 1) return socket.emit('toast', 'Умение не открыто!');
-      
-      if (!S.skillCooldowns) S.skillCooldowns = {};
-      if (S.skillCooldowns[sk.id] > Date.now()) {
-          const left = Math.ceil((S.skillCooldowns[sk.id] - Date.now()) / 1000);
-          return socket.emit('toast', `⏳ Перезарядка: ${left}с`);
-      }
-      
-      if (S.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
-      
-      S.mp -= sk.cost;
-      if (sk.type === 'buff') { S.skillCooldowns[sk.id] = Date.now() + 80000; } 
-      else if (sk.cd) { S.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000); }
-
-      const st = calcStats(S);
-      const mult = (sk.mult || 1) * (1 + 0.15 * (lv - 1));
-      const healPct = (sk.heal || 0) * (1 + 0.2 * (lv - 1));
-
-      if (sk.heal) {
-          let healed = Math.min(st.hpMax - S.hp, Math.floor(st.hpMax * healPct));
-          S.hp += healed;
-          socket.emit('toast', `💚 Вы исцелили себя на ${healed} HP!`);
-      }
-      else if (sk.type === 'buff') {
-          if (!S.buffs) S.buffs = {};
-          const buffValues = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
-          S.buffs[sk.buff] = buffValues[lv] || 30;
-          S.buffs[sk.buff + 'Time'] = Date.now() + (10 + lv * 5) * 1000;
-          socket.emit('toast', `✨ Вы применили ${sk.name}!`);
-      }
-      else if (sk.type === 'massheal') {
-          const healed = Math.floor(st.hpMax * healPct);
-          S.hp = Math.min(st.hpMax, S.hp + healed);
-          socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
-      }
-      else {
-          let target = activeRifts[myCharId].mobs.find(m => m.id === data.enemyId && !m.dead);
-          if (!target) target = activeRifts[myCharId].mobs.find(m => !m.dead);
+          const lv = S.skillLv[sk.id] || 1;
+          if (lv < 1) return socket.emit('toast', 'Умение не открыто!');
           
-          if (target) {
-              if (sk.aoe) {
-                  let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
-                  target.hp = Math.max(0, target.hp - dmg);
-                  socket.emit('rift_monster_hit', { mobId: target.id, dmg, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
-                  
-                  if (target.hp <= 0) {
-                      target.dead = true;
-                      await handleRiftMobDeath(myCharId, activeRifts[myCharId], target);
-                  }
-              } else {
-                  const hits = sk.hits || 1;
-                  let totalDmg = 0;
-                  let anyCrit = false;
-
-                  for (let i = 0; i < hits; i++) {
-                      let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
-                      const crit = Math.random() < st.crit;
-                      if (crit) { dmg = Math.round(dmg * 1.7); anyCrit = true; }
-                      totalDmg += dmg;
-                  }
-
-                  target.hp = Math.max(0, target.hp - totalDmg);
-                  socket.emit('rift_monster_hit', { mobId: target.id, dmg: totalDmg, isCrit: anyCrit, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
-                  
-                  if (target.hp <= 0) { 
-                      target.dead = true; 
-                      await handleRiftMobDeath(myCharId, activeRifts[myCharId], target); 
-                  }
-              }
-              socket.emit('toast', `✨ ${sk.name} наносит урон!`);
+          if (!S.skillCooldowns) S.skillCooldowns = {};
+          if (S.skillCooldowns[sk.id] > Date.now()) {
+              const left = Math.ceil((S.skillCooldowns[sk.id] - Date.now()) / 1000);
+              return socket.emit('toast', `⏳ Перезарядка: ${left}с`);
           }
+          
+          if (S.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
+          
+          S.mp -= sk.cost;
+          if (sk.type === 'buff') { S.skillCooldowns[sk.id] = Date.now() + 80000; } 
+          else if (sk.cd) { S.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000); }
+
+          const st = calcStats(S);
+          const mult = (sk.mult || 1) * (1 + 0.15 * (lv - 1));
+          const healPct = (sk.heal || 0) * (1 + 0.2 * (lv - 1));
+
+          if (sk.heal) {
+              let healed = Math.min(st.hpMax - S.hp, Math.floor(st.hpMax * healPct));
+              S.hp += healed;
+              socket.emit('toast', `💚 Вы исцелили себя на ${healed} HP!`);
+          }
+          else if (sk.type === 'buff') {
+              if (!S.buffs) S.buffs = {};
+              const buffValues = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
+              S.buffs[sk.buff] = buffValues[lv] || 30;
+              S.buffs[sk.buff + 'Time'] = Date.now() + (10 + lv * 5) * 1000;
+              socket.emit('toast', `✨ Вы применили ${sk.name}!`);
+          }
+          else if (sk.type === 'massheal') {
+              const healed = Math.floor(st.hpMax * healPct);
+              S.hp = Math.min(st.hpMax, S.hp + healed);
+              socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
+          }
+          else {
+              // ⚡ НАНОСИМ УРОН БОССУ
+              let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - worldBoss.def * 0.5));
+              const isCrit = Math.random() < st.crit;
+              if (isCrit) dmg = Math.floor(dmg * 1.7);
+
+              worldBoss.hp = Math.max(0, worldBoss.hp - dmg);
+              if (!worldBoss.damageStats[myCharId]) worldBoss.damageStats[myCharId] = 0;
+              worldBoss.damageStats[myCharId] += dmg;
+
+              const participants = worldBoss.playersInFight.map(id => {
+                  const pl = players[id];
+                  return { id, name: pl ? pl.name : 'Неизвестный', hp: pl ? pl.hp : 0, maxHp: pl ? calcStats(pl).hpMax : 100, dead: pl ? pl.hp <= 0 : true };
+              });
+
+              io.emit('world_boss_damage', { charId: myCharId, name: S.name, dmg, isCrit, newHp: worldBoss.hp, participants, skillName: sk.name });
+
+              if (worldBoss.hp === 0) {
+                  worldBoss.active = false;
+                  if (worldBoss.nextSpawnTime) {
+                      setTimeout(() => { if (typeof spawnWorldBoss === 'function') spawnWorldBoss(); }, 5 * 60 * 60 * 1000);
+                  }
+                  worldBoss.playersInFight.forEach(pid => {
+                      if (players[pid]) {
+                          const loot = [genItem(3, 'unique'), genItem(3, 'rare')];
+                          if (!players[pid].inv) players[pid].inv = [];
+                          loot.forEach(it => players[pid].inv.push(it));
+                          const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === pid);
+                          if (s) { safeEmit(s, 'world_boss_defeated', { loot }); safeEmit(s, 'player_state', publicState(players[pid])); }
+                      }
+                  });
+                  io.emit('world_boss_failed'); 
+              }
+          }
+
+          await savePlayer(S);
+          return;
       }
 
-      await savePlayer(S);
+      // ⚡ ПРОВЕРКА: РАЗЛОМ
+      if (activeRifts[myCharId]) {
+          const sk = CLASSES[S.cls].skills.find(s => s.id === data.skillId);
+          if (!sk) return;
+
+          const lv = S.skillLv[sk.id] || 1;
+          if (lv < 1) return socket.emit('toast', 'Умение не открыто!');
+          
+          if (!S.skillCooldowns) S.skillCooldowns = {};
+          if (S.skillCooldowns[sk.id] > Date.now()) {
+              const left = Math.ceil((S.skillCooldowns[sk.id] - Date.now()) / 1000);
+              return socket.emit('toast', `⏳ Перезарядка: ${left}с`);
+          }
+          
+          if (S.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
+          
+          S.mp -= sk.cost;
+          if (sk.type === 'buff') { S.skillCooldowns[sk.id] = Date.now() + 80000; } 
+          else if (sk.cd) { S.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000); }
+
+          const st = calcStats(S);
+          const mult = (sk.mult || 1) * (1 + 0.15 * (lv - 1));
+          const healPct = (sk.heal || 0) * (1 + 0.2 * (lv - 1));
+
+          if (sk.heal) {
+              let healed = Math.min(st.hpMax - S.hp, Math.floor(st.hpMax * healPct));
+              S.hp += healed;
+              socket.emit('toast', `💚 Вы исцелили себя на ${healed} HP!`);
+          }
+          else if (sk.type === 'buff') {
+              if (!S.buffs) S.buffs = {};
+              const buffValues = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
+              S.buffs[sk.buff] = buffValues[lv] || 30;
+              S.buffs[sk.buff + 'Time'] = Date.now() + (10 + lv * 5) * 1000;
+              socket.emit('toast', `✨ Вы применили ${sk.name}!`);
+          }
+          else if (sk.type === 'massheal') {
+              const healed = Math.floor(st.hpMax * healPct);
+              S.hp = Math.min(st.hpMax, S.hp + healed);
+              socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
+          }
+          else {
+              let target = activeRifts[myCharId].mobs.find(m => m.id === data.enemyId && !m.dead);
+              if (!target) target = activeRifts[myCharId].mobs.find(m => !m.dead);
+              
+              if (target) {
+                  if (sk.aoe) {
+                      let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
+                      target.hp = Math.max(0, target.hp - dmg);
+                      socket.emit('rift_monster_hit', { mobId: target.id, dmg, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
+                      
+                      if (target.hp <= 0) {
+                          target.dead = true;
+                          await handleRiftMobDeath(myCharId, activeRifts[myCharId], target);
+                      }
+                  } else {
+                      const hits = sk.hits || 1;
+                      let totalDmg = 0;
+                      let anyCrit = false;
+
+                      for (let i = 0; i < hits; i++) {
+                          let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
+                          const crit = Math.random() < st.crit;
+                          if (crit) { dmg = Math.round(dmg * 1.7); anyCrit = true; }
+                          totalDmg += dmg;
+                      }
+
+                      target.hp = Math.max(0, target.hp - totalDmg);
+                      socket.emit('rift_monster_hit', { mobId: target.id, dmg: totalDmg, isCrit: anyCrit, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
+                      
+                      if (target.hp <= 0) { 
+                          target.dead = true; 
+                          await handleRiftMobDeath(myCharId, activeRifts[myCharId], target); 
+                      }
+                  }
+                  socket.emit('toast', `✨ ${sk.name} наносит урон!`);
+              }
+          }
+
+          await savePlayer(S);
+          return;
+      }
   };
 
   socket.on('intent:use_skill', handleSkillUse);

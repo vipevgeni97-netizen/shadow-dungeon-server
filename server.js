@@ -63,7 +63,8 @@ function applyFatigue(p) {
 }
 
 let worldBoss = {
-    active: false, hp: 0, maxHp: 0, endTime: 0, nextSpawnTime: 0,
+    active: false, hp: 0, maxHp: 0, endTime: 0,
+    nextSpawnTime: Date.now() + 10000, // ⚡ Через 10 секунд после старта
     damageStats: {}, playersInFight: [],
     name: "Древний Ужас", icon: "👁️", atk: 500, def: 20
 };

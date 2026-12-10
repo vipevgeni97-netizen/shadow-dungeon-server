@@ -299,6 +299,7 @@ function distributeLootServer(party) {
 
 // ================= СОКЕТЫ =================
 io.on('connection', (socket) => {
+
     
     // ⚡ RATE LIMIT (Защита от спама)
     socket.use((packet, next) => {
@@ -660,6 +661,102 @@ const { data, error } = await supabase
     */
 
     // ================= ГРУППЫ И БОЙ =================
+    // ================= СИСТЕМА ПРИГЛАШЕНИЙ В ГРУППУ =================
+
+// 1. Отправляем клиенту список игроков онлайн
+socket.on('get_online_players', () => {
+    const myCharId = socket.data.charId;
+    if (!myCharId) return;
+
+    const onlinePlayers = [];
+    
+    // Проходим по всем известным серверу игрокам
+    for (const [id, p] of Object.entries(players)) {
+        if (id === myCharId) continue; // Себя не показываем
+
+        // Проверяем, есть ли у игрока активное соединение (он в сети)
+        const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === id);
+        if (s) {
+            // Проверяем, не находится ли он уже в какой-то группе
+            const isInParty = Object.values(parties).some(party => party.members.some(m => m.id === id));
+            
+            onlinePlayers.push({
+                id: p.charId,
+                name: p.name,
+                lvl: p.lvl,
+                cls: p.cls,
+                inParty: isInParty
+            });
+        }
+    }
+    socket.emit('online_players_list', { players: onlinePlayers });
+});
+
+// 2. Отправка приглашения конкретному игроку
+socket.on('send_party_invite', (data) => {
+    const { targetId, partyId } = data;
+    const party = parties[partyId];
+    
+    if (!party) return socket.emit('toast', '❌ Группа не найдена!');
+    if (party.members.length >= 5) return socket.emit('toast', '❌ Группа уже заполнена! (Макс 5)');
+    
+    const inviter = players[socket.data.charId];
+    const targetSocket = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === targetId);
+    
+    if (!targetSocket) return socket.emit('toast', '❌ Игрок уже вышел из игры!');
+    
+    // Проверяем, не в группе ли он уже
+    const isInParty = Object.values(parties).some(p => p.members.some(m => m.id === targetId));
+    if (isInParty) return socket.emit('toast', '❌ Этот игрок уже состоит в другой группе!');
+
+    const d = DUNGEONS.find(x => x.id === party.dungeonId);
+    
+    // Отправляем приглашение целевому игроку
+    targetSocket.emit('party_invite_received', {
+        partyId: party.id,
+        inviterName: inviter ? inviter.name : 'Игрок',
+        dungeonName: d ? d.name : 'Неизвестно'
+    });
+});
+
+// 3. Ответ на приглашение (Принять / Отклонить)
+socket.on('respond_party_invite', (data) => {
+    const { partyId, accept } = data;
+    const charId = socket.data.charId;
+    
+    if (!accept) {
+        // Если отклонил, просто ничего не делаем
+        return;
+    }
+
+    const party = parties[partyId];
+    if (!party) return socket.emit('toast', '❌ Группа уже распалась.');
+    if (party.status !== 'waiting') return socket.emit('toast', '❌ Группа уже начала бой.');
+    if (party.members.length >= 5) return socket.emit('toast', '❌ Группа внезапно заполнилась.');
+
+    const p = players[charId];
+    if (!p) return;
+    if (party.members.some(m => m.id === charId)) return; // Уже в группе
+
+    // Добавляем игрока в группу
+    const st = calcStats(p);
+    party.members.push({
+        id: p.charId, socketId: socket.id, name: p.name,
+        hp: p.hp, maxHp: st.hpMax, lvl: p.lvl,
+        cls: p.cls, race: p.race, stats: p.stats || {},
+        equip: p.equip || {}, offline: false, dead: false, shadowBuff: false, lightShield: false
+    });
+
+    // Подключаем сокет к комнате группы
+    socket.join(partyId);
+    
+    // Отправляем успех новому игроку
+    socket.emit('join_success', party);
+    
+    // Обновляем состояние группы у всех участников
+    broadcastToParty(party, 'party_updated', party);
+    if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
+});
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;

@@ -102,6 +102,30 @@ async function loadAllDataFromDB() {
     }
 }
 loadAllDataFromDB();
+// ⚡ ОЧИСТКА СТАРЫХ СООБЩЕНИЙ ЧАТА (СТАРШЕ 3 ЧАСОВ)
+async function cleanupOldMessages() {
+    if (!supabase) return;
+    try {
+        const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+        
+        // Удаляем сообщения из таблицы tavern_messages, которые старше 3 часов
+        const { error } = await supabase
+            .from('tavern_messages')
+            .delete()
+            .lt('created_at', threeHoursAgo);
+
+        if (error) {
+            console.error('❌ Ошибка очистки старых сообщений:', error.message);
+        } else {
+            console.log('🧹 Старые сообщения (старше 3 часов) успешно удалены из БД.');
+        }
+    } catch (e) {
+        console.error('❌ Критическая ошибка при очистке чата:', e.message);
+    }
+}
+
+// Запускаем очистку каждый час (3600000 мс)
+setInterval(cleanupOldMessages, 60 * 60 * 1000);
 
 // ⚡ Запуск периодической очистки просроченных лотов аукциона (раз в минуту)
 startAuctionCleanup(io, {
@@ -311,12 +335,15 @@ io.on('connection', (socket) => {
 
         if (!supabase) return socket.emit('chat_history', { channel, messages: [] });
         
-        const { data, error } = await supabase
-            .from('tavern_messages')
-            .select('*')
-            .eq('channel', channel) // Берем только сообщения этого канала
-            .order('created_at', { ascending: false })
-            .limit(50);
+       const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+
+const { data, error } = await supabase
+    .from('tavern_messages')
+    .select('*')
+    .eq('channel', channel)
+    .gt('created_at', threeHoursAgo) // ⚡ Берем только сообщения за последние 3 часа
+    .order('created_at', { ascending: false })
+    .limit(50);
 
         if (error) {
             console.error('❌ Ошибка загрузки чата:', error);

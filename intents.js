@@ -569,7 +569,6 @@ module.exports = function registerIntents(io, socket, ctx) {
           const s = players[charId];
           if (!s || !activeRifts[charId] || s.hp <= 0) { clearInterval(activeRifts[charId]?.timer); clearInterval(activeRifts[charId]?.spawnTimer); delete activeRifts[charId]; return; }
           
-          let deadMobs = [];
           activeRifts[charId].mobs.forEach(mob => {
               if (!mob.dead) {
                   const st = calcStats(s); 
@@ -588,7 +587,7 @@ module.exports = function registerIntents(io, socket, ctx) {
           }
       }, 5000);
 
-      // ⚡ ИСПРАВЛЕННЫЙ ТАЙМЕР СПАВНА: новый моб только если все мертвы
+      // ⚡ Таймер спавна (срабатывает каждые 20 секунд, но добавляет моба только если все мертвы)
       state.spawnTimer = setInterval(() => {
           if (!activeRifts[charId]) return;
           const allDead = activeRifts[charId].mobs.every(m => m.dead);
@@ -787,9 +786,7 @@ module.exports = function registerIntents(io, socket, ctx) {
           socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
       }
       else {
-          // ⚡ ИЩЕМ КОНКРЕТНОГО МОБА ПО ID
           let target = activeRifts[myCharId].mobs.find(m => m.id === data.enemyId && !m.dead);
-          // Если ID не передан (старый клиент) — берем первого живого
           if (!target) target = activeRifts[myCharId].mobs.find(m => !m.dead);
           
           if (target) {

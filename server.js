@@ -280,6 +280,9 @@ io.on('connection', (socket) => {
     socket.use((packet, next) => {
         const name = packet[0];
         if (name === 'set_char_id' || name === 'load_player') return next();
+        // ⚡ ДОБАВЛЕНО: исключения для аукциона и чата
+        if (name.startsWith('auction:') || name === 'get_chat_history' || name === 'send_chat_message') return next();
+        
         const charId = socket.data.charId;
         if (charId && !rateLimit.allow(charId)) {
             return socket.emit('error_msg', 'rate_limited');
@@ -298,71 +301,87 @@ io.on('connection', (socket) => {
     });
 
     socket.on('set_char_id', (charId) => { socket.data.charId = charId; });
-    // ⚡ ПОЛУЧЕНИЕ ИСТОРИИ ЧАТА (Таверна или Аукцион)
-// ⚡ ПОЛУЧЕНИЕ ИСТОРИИ ЧАТА
-socket.on('get_chat_history', async (channel) => {
-    if (!supabase) return socket.emit('chat_history', { channel, messages: [] });
     
-    const { data, error } = await supabase
-        .from('tavern_messages')
-        .select('*')
-        .eq('channel', channel) // Берем только сообщения этого канала
-        .order('created_at', { ascending: false })
-        .limit(50);
-
-    if (error) {
-        console.error('❌ Ошибка загрузки чата:', error);
-        return socket.emit('chat_history', { channel, messages: [] });
-    }
-
-    const messages = (data || []).reverse();
-    socket.emit('chat_history', { channel, messages });
-});
-
-// ⚡ ОТПРАВКА СООБЩЕНИЯ В ЧАТ
-socket.on('send_chat_message', async (data) => {
-    const { channel, text } = data;
-    const charId = socket.data.charId;
-    const p = players[charId];
-    
-    if (!p || !text || !text.trim()) return;
-
-    // Проверка оплаты (пока только для таверны)
-    if (channel === 'tavern') {
-        if (!p.materials) p.materials = {};
-        if (!p.materials.skull || p.materials.skull < 1) {
-            return socket.emit('toast', '❌ Недостаточно черепов! Нужен 1 💀.');
+    // ⚡ ПОЛУЧЕНИЕ ИСТОРИИ ЧАТА (Таверна, Аукцион или Группа)
+    socket.on('get_chat_history', async (channel) => {
+        // ⚡ Если это чат группы — отдаем пустой массив, так как история хранится только в памяти
+        if (channel.startsWith('party_')) {
+            return socket.emit('chat_history', { channel, messages: [] });
         }
-    } else if (channel === 'auction') {
-        if (p.silver < 5) {
-            return socket.emit('toast', '❌ Недостаточно серебра! Нужно 5 серебра.');
-        }
-    }
 
-    const msg = {
-        sender_name: p.name,
-        text: text.trim(),
-        channel: channel
-    };
+        if (!supabase) return socket.emit('chat_history', { channel, messages: [] });
+        
+        const { data, error } = await supabase
+            .from('tavern_messages')
+            .select('*')
+            .eq('channel', channel) // Берем только сообщения этого канала
+            .order('created_at', { ascending: false })
+            .limit(50);
 
-    // Запись в базу
-    if (supabase) {
-        const { error } = await supabase.from('tavern_messages').insert([msg]);
         if (error) {
-            console.error('❌ Ошибка записи в чат Supabase:', error);
-            return socket.emit('toast', '❌ Ошибка сервера при отправке сообщения.');
+            console.error('❌ Ошибка загрузки чата:', error);
+            return socket.emit('chat_history', { channel, messages: [] });
         }
-    }
-    
-    // Списываем ресурсы только если запись в базу прошла успешно
-    if (channel === 'tavern') p.materials.skull -= 1;
-    else if (channel === 'auction') p.silver -= 5;
 
-    // Рассылаем всем
-    io.emit('new_chat_message', msg); 
-    socket.emit('player_state', publicState(p)); 
-    await savePlayer(p);
-});
+        const messages = (data || []).reverse();
+        socket.emit('chat_history', { channel, messages });
+    });
+
+    // ⚡ ОТПРАВКА СООБЩЕНИЯ В ЧАТ
+    socket.on('send_chat_message', async (data) => {
+        const { channel, text } = data;
+        const charId = socket.data.charId;
+        const p = players[charId];
+        
+        if (!p || !text || !text.trim()) return;
+
+        // Проверка оплаты
+        if (channel === 'tavern') {
+            if (!p.materials) p.materials = {};
+            if (!p.materials.skull || p.materials.skull < 1) {
+                return socket.emit('toast', '❌ Недостаточно черепов! Нужен 1 💀.');
+            }
+        } else if (channel === 'auction') {
+            if (p.silver < 5) {
+                return socket.emit('toast', '❌ Недостаточно серебра! Нужно 5 серебра.');
+            }
+        }
+
+        const msg = {
+            sender_name: p.name,
+            text: text.trim(),
+            channel: channel
+        };
+
+        // Запись в базу (ТОЛЬКО для глобальных чатов)
+        if (supabase && !channel.startsWith('party_')) {
+            const { error } = await supabase.from('tavern_messages').insert([msg]);
+            if (error) {
+                console.error('❌ Ошибка записи в чат Supabase:', error);
+                return socket.emit('toast', '❌ Ошибка сервера при отправке сообщения.');
+            }
+        }
+        
+        // Списываем ресурсы
+        if (channel === 'tavern') p.materials.skull -= 1;
+        else if (channel === 'auction') p.silver -= 5;
+
+        // ⚡ РАССЫЛКА
+        if (channel.startsWith('party_')) {
+            const partyId = channel.replace('party_', '');
+            const party = parties[partyId];
+            if (party) {
+                // Отправляем ТОЛЬКО участникам этой группы
+                broadcastToParty(party, 'new_chat_message', msg);
+            }
+        } else {
+            // Глобальные чаты (таверна, аукцион)
+            io.emit('new_chat_message', msg); 
+        }
+        
+        socket.emit('player_state', publicState(p)); 
+        await savePlayer(p);
+    });
 
     // ⚡ ИСПРАВЛЕННАЯ ЗАГРУЗКА ПЕРСОНАЖА
     socket.on('load_player', async (charId) => {
@@ -370,7 +389,6 @@ socket.on('send_chat_message', async (data) => {
         try {
             const { data } = await supabase.from('players').select('*').eq('char_id', charId).single();
             if (data && data.data) {
-                // ⚡ Обновляем память сервера свежими данными из базы
                 players[charId] = data.data; 
                 socket.emit('player_state', publicState(data.data));
             } else { socket.emit('player_state', null); }
@@ -475,7 +493,6 @@ socket.on('send_chat_message', async (data) => {
         if (!p) return socket.emit('craft_error', 'Профиль не найден!');
         if (activeCrafts[charId]) return socket.emit('craft_error', 'Вы уже что-то крафтите!');
         
-
         const { prefix, type, name } = data;
         let cost = {};
         if(prefix === 'blood') cost = { platinum_ingot:100, iron_ingot:200, copper_ingot:200, skull:2000, scrap:1500, dust:1500, stone_blood:200 };
@@ -484,25 +501,21 @@ socket.on('send_chat_message', async (data) => {
         else if(prefix === 'fire') cost = { iron_ingot:100, copper_ingot:50, skull:1200, scrap:600, stone_fire:200 };
         else if(prefix === 'ice') cost = { iron_ingot:150, copper_ingot:100, skull:1300, scrap:700, stone_ice:200 };
         else if(prefix === 'storm') cost = { iron_ingot:200, copper_ingot:150, skull:1400, scrap:700, dust:500, stone_storm:200 };
-// ⚡ Проверка на бесплатную ковку (обучение)
-const step = p.tutorial ? TUTORIAL_STEPS[p.tutorial.step] : null;
-const isFreeForge = (p.tutorial && p.tutorial.status === 'active' && step && step.id === 'forge' && !p.flags?.freeForgeUsed);
 
-if (isFreeForge) {
-    p.flags = p.flags || {};
-    p.flags.freeForgeUsed = true;
-    socket.emit('toast', '🎓 Бесплатная ковка (обучение)!');
-} else {
-    // ⚡ Твой старый код списания ресурсов (он должен быть внутри else)
-    let missing = false;
-    for (let mat in cost) { if ((p.materials[mat] || 0) < cost[mat]) missing = true; }
-    if (missing) return socket.emit('craft_error', 'Не хватает ресурсов!');
-    for (let mat in cost) { p.materials[mat] -= cost[mat]; }
-}
-        let missing = false;
-        for (let mat in cost) { if ((p.materials[mat] || 0) < cost[mat]) missing = true; }
-        if (missing) return socket.emit('craft_error', 'Не хватает ресурсов!');
-        for (let mat in cost) { p.materials[mat] -= cost[mat]; }
+        // ⚡ Проверка на бесплатную ковку (обучение)
+        const step = p.tutorial ? TUTORIAL_STEPS[p.tutorial.step] : null;
+        const isFreeForge = (p.tutorial && p.tutorial.status === 'active' && step && step.id === 'forge' && !p.flags?.freeForgeUsed);
+
+        if (isFreeForge) {
+            p.flags = p.flags || {};
+            p.flags.freeForgeUsed = true;
+            socket.emit('toast', '🎓 Бесплатная ковка (обучение)!');
+        } else {
+            let missing = false;
+            for (let mat in cost) { if ((p.materials[mat] || 0) < cost[mat]) missing = true; }
+            if (missing) return socket.emit('craft_error', 'Не хватает ресурсов!');
+            for (let mat in cost) { p.materials[mat] -= cost[mat]; }
+        }
 
         const CRAFT_TIME = 3600000; 
         activeCrafts[charId] = { prefix, type, name, endTime: Date.now() + CRAFT_TIME };
@@ -615,62 +628,8 @@ if (isFreeForge) {
     });
 
     // АУКЦИОН — СТАРЫЕ ОБРАБОТЧИКИ ОТКЛЮЧЕНЫ (перенесены в auction.js)
-    // Оставлены закомментированными для истории. Не удалять до полной проверки.
     /*
-    socket.on('get_auction_lots', () => {
-        socket.emit('auction_data', Object.values(auctionLots));
-    });
-
-    socket.on('buy_lot', (lotId) => {
-        const charId = socket.data.charId;
-        const p = players[charId];
-        const lot = auctionLots[lotId];
-        
-        if (!lot) return socket.emit('craft_error', 'Лот не найден!');
-        if (!p) return socket.emit('craft_error', 'Профиль не найден!');
-        if (p.silver < lot.price) return socket.emit('craft_error', 'Не хватает серебра!');
-
-        p.silver -= lot.price;
-        if (lot.type === 'item') {
-            if (!p.inv) p.inv = [];
-            p.inv.push(lot.item);
-        } else {
-            if (!p.materials) p.materials = {};
-            p.materials[lot.matKey] = (p.materials[lot.matKey] || 0) + lot.qty;
-        }
-
-        delete auctionLots[lotId];
-        if (supabase) supabase.from('auction_lots').delete().eq('id', lotId).then();
-
-        socket.emit('lot_bought', { lotId, item: lot.item, matKey: lot.matKey, qty: lot.qty, price: lot.price });
-        socket.emit('player_state', publicState(p));
-    });
-
-    socket.on('create_lot', (data) => {
-        const charId = socket.data.charId;
-        const p = players[charId];
-        if (!p) return;
-
-        const { type, itemIndex, matKey, qty, price } = data;
-        const lotId = 'lot_' + Date.now() + Math.floor(Math.random()*1000);
-        let lot = { id: lotId, price, seller: p.name, type, expire: Date.now() + 86400000 };
-
-        if (type === 'item') {
-            const it = p.inv[itemIndex];
-            if (!it) return;
-            lot.item = it;
-            p.inv.splice(itemIndex, 1);
-        } else {
-            if ((p.materials[matKey] || 0) < qty) return;
-            lot.matKey = matKey;
-            lot.qty = qty;
-            p.materials[matKey] -= qty;
-        }
-
-        auctionLots[lotId] = lot;
-        socket.emit('lot_created', lot);
-        socket.emit('player_state', publicState(p));
-    });
+    ... (закомментированный блок старого аукциона)
     */
 
     // ================= ГРУППЫ И БОЙ =================
@@ -947,159 +906,153 @@ if (isFreeForge) {
             socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
         }
 
-       
         broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, maxHp: enemy.maxHp, isDead: !!enemy.dead, attackerName: attacker.name, dmg, isCrit, newCount: enemy.count || 1 });
         checkBossPhase(party, enemy);
         checkWaveCleared(party);
     });
 
-   
-      
-// --- СКИЛЛЫ (С УЧЕТОМ ВСЕХ СЕТОВ) ---
-const handleSkillUse = async (data) => { 
-    const charId = socket.data.charId || data.charId;
-    const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
-    if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
+    // --- СКИЛЛЫ (С УЧЕТОМ ВСЕХ СЕТОВ) ---
+    const handleSkillUse = async (data) => { 
+        const charId = socket.data.charId || data.charId;
+        const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
+        if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
 
-    const attacker = party.members.find(m => m.id === charId);
-    if (!attacker || attacker.dead) return;
+        const attacker = party.members.find(m => m.id === charId);
+        if (!attacker || attacker.dead) return;
 
-    let p = players[charId]; 
-    if (!p && supabase) {
-        const { data: dbData } = await supabase.from('players').select('*').eq('char_id', charId).single();
-        if (dbData && dbData.data) { p = dbData.data; players[charId] = p; }
-    }
-    if (!p) return;
+        let p = players[charId]; 
+        if (!p && supabase) {
+            const { data: dbData } = await supabase.from('players').select('*').eq('char_id', charId).single();
+            if (dbData && dbData.data) { p = dbData.data; players[charId] = p; }
+        }
+        if (!p) return;
 
-    const st = calcStats(p); 
-    const classData = CLASSES[attacker.cls];
-    if (!classData) return;
-    const sk = classData.skills.find(s => s.id === data.skillId);
-    if (!sk) return;
+        const st = calcStats(p); 
+        const classData = CLASSES[attacker.cls];
+        if (!classData) return;
+        const sk = classData.skills.find(s => s.id === data.skillId);
+        if (!sk) return;
 
-    if (!p.skillCooldowns) p.skillCooldowns = {};
-    if (p.skillCooldowns[sk.id] > Date.now()) return;
-    if (p.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
-    
-    p.mp -= sk.cost;
-    if (sk.type === 'buff') p.skillCooldowns[sk.id] = Date.now() + 80000;
-    else if (sk.cd) p.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000);
-    
-    socket.emit('player_state', publicState(p));
+        if (!p.skillCooldowns) p.skillCooldowns = {};
+        if (p.skillCooldowns[sk.id] > Date.now()) return;
+        if (p.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
+        
+        p.mp -= sk.cost;
+        if (sk.type === 'buff') p.skillCooldowns[sk.id] = Date.now() + 80000;
+        else if (sk.cd) p.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000);
+        
+        socket.emit('player_state', publicState(p));
 
-    // 1. ЛЕЧЕНИЕ
-    if (sk.heal || sk.type === 'massheal') {
-        const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));
-        if (sk.type === 'massheal') {
-            party.members.forEach(m => {
-                if (!m.dead) {
-                    const mStats = calcStats(m);
-                    m.hp = Math.min(mStats.hpMax, m.hp + healAmount);
+        // 1. ЛЕЧЕНИЕ
+        if (sk.heal || sk.type === 'massheal') {
+            const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));
+            if (sk.type === 'massheal') {
+                party.members.forEach(m => {
+                    if (!m.dead) {
+                        const mStats = calcStats(m);
+                        m.hp = Math.min(mStats.hpMax, m.hp + healAmount);
+                    }
+                });
+                broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил всю группу умением «${sk.name}» на ${healAmount} HP!` });
+            } else {
+                attacker.hp = Math.min(st.hpMax, attacker.hp + healAmount);
+                broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил себя умением «${sk.name}» на ${healAmount} HP!` });
+            }
+            broadcastToParty(party, 'party_updated', party);
+            return;
+        }
+
+        // 2. БАФФЫ
+        if (sk.type === 'buff') {
+            if (sk.buff === 'atk') attacker.buffAtk = sk.val;
+            if (sk.buff === 'def') attacker.buffDef = sk.val;
+            broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} применил бафф: ${sk.name}!` });
+            return;
+        }
+
+        // 3. АОЕ УРОН
+        if (sk.type === 'aoe' || sk.aoe === true) {
+            const mult = sk.mult || 1.0;
+            broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} использует ${sk.icon} ${sk.name} по всем врагам!` });
+            
+            party.enemies.forEach(enemy => {
+                if (enemy.hp > 0) {
+                    let finalDmg = Math.max(1, Math.round((st.atk * mult) - (enemy.def || 0) * 0.5));
+                    enemy.hp = Math.max(0, enemy.hp - finalDmg);
+                    
+                    broadcastToParty(party, 'enemy_hit', { 
+                        enemyId: String(enemy.id), newHp: enemy.hp, isDead: enemy.hp <= 0, 
+                        attackerName: attacker.name, dmg: finalDmg, isCrit: false, newCount: enemy.count || 1,
+                        skillName: sk.name 
+                    });
+                    
+                    if (enemy.hp <= 0 && enemy.count <= 1) enemy.dead = true;
                 }
             });
-            broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил всю группу умением «${sk.name}» на ${healAmount} HP!` });
-        } else {
-            attacker.hp = Math.min(st.hpMax, attacker.hp + healAmount);
-            broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил себя умением «${sk.name}» на ${healAmount} HP!` });
+            checkBossPhase(party, party.enemies[0]);
+            checkWaveCleared(party);
+            return;
         }
-        broadcastToParty(party, 'party_updated', party);
-        return;
-    }
 
-    // 2. БАФФЫ
-    if (sk.type === 'buff') {
-        if (sk.buff === 'atk') attacker.buffAtk = sk.val;
-        if (sk.buff === 'def') attacker.buffDef = sk.val;
-        broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} применил бафф: ${sk.name}!` });
-        return;
-    }
+        // 4. ОДИНОЧНЫЙ УРОН И DOT
+        let enemy = party.enemies.find(e => (e.id === data.enemyId || e.id === data.targetId) && e.hp > 0);
+        if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
+        if (!enemy) return;
 
-    // 3. АОЕ УРОН
-    if (sk.type === 'aoe' || sk.aoe === true) {
-        const mult = sk.mult || 1.0;
-        broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} использует ${sk.icon} ${sk.name} по всем врагам!` });
+        if (sk.type === 'dot') {
+            const dotDmg = Math.round(st.atk * (sk.mult || 0.8));
+            enemy.dot = { dmg: dotDmg, turns: sk.duration || 3, name: sk.name };
+            broadcastToParty(party, 'system_msg', { text: `💀 ${attacker.name} проклял ${enemy.name} умением «${sk.name}»! Урон: ${dotDmg} в течение ${enemy.dot.turns} ходов.` });
+            return;
+        }
+
+        let mult = sk.mult || 1.0;
+        let hits = sk.hits || 1;
+        let baseDmg = st.atk * mult * hits;
+        let finalDmg = Math.max(1, Math.round(baseDmg - (enemy.def || 0) * 0.5));
+
+        enemy.hp = Math.max(0, enemy.hp - finalDmg);
+
+        if (enemy.hp === 0 && enemy.count > 1) {
+            enemy.count--;
+            enemy.hp = enemy.maxHp;
+            broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, isDead: false, attackerName: attacker.name, dmg: finalDmg, isCrit: false, newCount: enemy.count, skillName: sk.name });
+            broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
+            return;
+        } else if (enemy.hp === 0 && enemy.count <= 1) {
+            enemy.dead = true;
+            socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
+        }
+
+        broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, isDead: !!enemy.dead, attackerName: attacker.name, dmg: finalDmg, isCrit: false, newCount: enemy.count || 1, skillName: sk.name });
         
-        party.enemies.forEach(enemy => {
-            if (enemy.hp > 0) {
-                let finalDmg = Math.max(1, Math.round((st.atk * mult) - (enemy.def || 0) * 0.5));
-                enemy.hp = Math.max(0, enemy.hp - finalDmg);
-                
-                // ⚡ ДОБАВЛЕНО: skillName
-                broadcastToParty(party, 'enemy_hit', { 
-                    enemyId: String(enemy.id), newHp: enemy.hp, isDead: enemy.hp <= 0, 
-                    attackerName: attacker.name, dmg: finalDmg, isCrit: false, newCount: enemy.count || 1,
-                    skillName: sk.name 
-                });
-                
-                if (enemy.hp <= 0 && enemy.count <= 1) enemy.dead = true;
-            }
-        });
-        checkBossPhase(party, party.enemies[0]);
+        checkBossPhase(party, enemy);
         checkWaveCleared(party);
-        return;
-    }
+        
+        // --- АКТИВАЦИЯ СЕТОВ ПРИ ИСПОЛЬЗОВАНИИ СКИЛЛА ---
+        const shadowBonus = getSetBonus(attacker.equip, 'Тёмный').bonus;
+        if (shadowBonus > 0) { attacker.shadowBuff = true; broadcastToParty(party, 'system_msg', { text: `🌑 ${attacker.name} слился с тенью! Следующая атака усилена.` }); }
+        
+        const lightBonus = getSetBonus(attacker.equip, 'Светлый').bonus;
+        if (lightBonus > 0) { attacker.lightShieldActive = true; attacker.lightShieldBonus = lightBonus; broadcastToParty(party, 'system_msg', { text: `☀️ ${attacker.name} окутан светом! Удар по нему будет ослаблен.` }); }
+        
+        const golemBonus = getSetBonus(attacker.equip, 'Ледяной').bonus;
+        if (golemBonus > 0 && (!attacker.iceGolem || attacker.iceGolem.dead) && Math.random() < 0.30) {
+            const golemHp = Math.floor(st.hpMax * 0.3);
+            attacker.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
+            broadcastToParty(party, 'system_msg', { text: `❄️ ${attacker.name} призвал Ледяного Голема!` });
+        }
+        
+        const fireBonus = getSetBonus(attacker.equip, 'Огненный').bonus;
+        if (fireBonus > 0) { attacker.fireShieldActive = true; attacker.fireRecoilBonus = fireBonus; broadcastToParty(party, 'system_msg', { text: `🔥 ${attacker.name} окутан пламенем!` }); }
+        
+        const stormBonus = getSetBonus(attacker.equip, 'Грозовой').bonus;
+        if (stormBonus > 0) { attacker.stormChargeActive = true; attacker.stormShockBonus = stormBonus; broadcastToParty(party, 'system_msg', { text: `⚡ ${attacker.name} зарядил электрошок!` }); }
+    };
 
-    // 4. ОДИНОЧНЫЙ УРОН И DOT
-    let enemy = party.enemies.find(e => (e.id === data.enemyId || e.id === data.targetId) && e.hp > 0);
-    if (!enemy) enemy = party.enemies.find(e => e.hp > 0);
-    if (!enemy) return;
-
-    if (sk.type === 'dot') {
-        const dotDmg = Math.round(st.atk * (sk.mult || 0.8));
-        enemy.dot = { dmg: dotDmg, turns: sk.duration || 3, name: sk.name };
-        broadcastToParty(party, 'system_msg', { text: `💀 ${attacker.name} проклял ${enemy.name} умением «${sk.name}»! Урон: ${dotDmg} в течение ${enemy.dot.turns} ходов.` });
-        return;
-    }
-
-    let mult = sk.mult || 1.0;
-    let hits = sk.hits || 1;
-    let baseDmg = st.atk * mult * hits;
-    let finalDmg = Math.max(1, Math.round(baseDmg - (enemy.def || 0) * 0.5));
-
-    enemy.hp = Math.max(0, enemy.hp - finalDmg);
-
-    if (enemy.hp === 0 && enemy.count > 1) {
-        enemy.count--;
-        enemy.hp = enemy.maxHp;
-        // ⚡ ДОБАВЛЕНО: skillName
-        broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, isDead: false, attackerName: attacker.name, dmg: finalDmg, isCrit: false, newCount: enemy.count, skillName: sk.name });
-        broadcastToParty(party, 'system_msg', { text: `☠️ ${enemy.name} повержен. Осталось: ${enemy.count}` });
-        return;
-    } else if (enemy.hp === 0 && enemy.count <= 1) {
-        enemy.dead = true;
-        socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
-    }
-
-    // ⚡ ДОБАВЛЕНО: skillName
-    broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, isDead: !!enemy.dead, attackerName: attacker.name, dmg: finalDmg, isCrit: false, newCount: enemy.count || 1, skillName: sk.name });
-    
-    checkBossPhase(party, enemy);
-    checkWaveCleared(party);
-    
-    // --- АКТИВАЦИЯ СЕТОВ ПРИ ИСПОЛЬЗОВАНИИ СКИЛЛА ---
-    const shadowBonus = getSetBonus(attacker.equip, 'Тёмный').bonus;
-    if (shadowBonus > 0) { attacker.shadowBuff = true; broadcastToParty(party, 'system_msg', { text: `🌑 ${attacker.name} слился с тенью! Следующая атака усилена.` }); }
-    
-    const lightBonus = getSetBonus(attacker.equip, 'Светлый').bonus;
-    if (lightBonus > 0) { attacker.lightShieldActive = true; attacker.lightShieldBonus = lightBonus; broadcastToParty(party, 'system_msg', { text: `☀️ ${attacker.name} окутан светом! Удар по нему будет ослаблен.` }); }
-    
-    const golemBonus = getSetBonus(attacker.equip, 'Ледяной').bonus;
-    if (golemBonus > 0 && (!attacker.iceGolem || attacker.iceGolem.dead) && Math.random() < 0.30) {
-        const golemHp = Math.floor(st.hpMax * 0.3);
-        attacker.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
-        broadcastToParty(party, 'system_msg', { text: `❄️ ${attacker.name} призвал Ледяного Голема!` });
-    }
-    
-    const fireBonus = getSetBonus(attacker.equip, 'Огненный').bonus;
-    if (fireBonus > 0) { attacker.fireShieldActive = true; attacker.fireRecoilBonus = fireBonus; broadcastToParty(party, 'system_msg', { text: `🔥 ${attacker.name} окутан пламенем!` }); }
-    
-    const stormBonus = getSetBonus(attacker.equip, 'Грозовой').bonus;
-    if (stormBonus > 0) { attacker.stormChargeActive = true; attacker.stormShockBonus = stormBonus; broadcastToParty(party, 'system_msg', { text: `⚡ ${attacker.name} зарядил электрошок!` }); }
-};
-
-// ⚡ СЛУШАЕМ ОБА ВАРИАНТА СОБЫТИЙ
-socket.on('intent:use_skill', handleSkillUse);
-socket.on('use_skill', handleSkillUse);
+    // ⚡ СЛУШАЕМ ОБА ВАРИАНТА СОБЫТИЙ
+    socket.on('intent:use_skill', handleSkillUse);
+    socket.on('use_skill', handleSkillUse);
 
     socket.on('sync_hp', (data) => {
         for (const partyId in parties) {

@@ -115,6 +115,23 @@ const MONSTER_DROPS = [
   { name: 'Глаз монстра', icon: '👁️', img: 'eye.png', rar: 'unique', slot: 'misc', price: 100, lore: 'Всё ещё следит за тобой, даже когда ты отворачиваешься...' }
 ];
 
+// ⚡ ФУНКЦИЯ БЕЗОПАСНОЙ ОТПРАВКИ (ЗАЩИТА ОТ ЦИКЛОВ)
+function safeEmit(socket, event, data) {
+    try {
+        const seen = new WeakSet();
+        const clean = JSON.parse(JSON.stringify(data, (key, value) => {
+            if (typeof value === 'object' && value !== null) {
+                if (seen.has(value)) return '[Circular]';
+                seen.add(value);
+            }
+            return value;
+        }));
+        socket.emit(event, clean);
+    } catch (e) {
+        console.error('❌ Ошибка сериализации при отправке', event, e.message);
+    }
+}
+
 module.exports = function registerIntents(io, socket, ctx) {
   const { players, savePlayer, supabase, parties, battles } = ctx; 
 
@@ -199,7 +216,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     
     if (!S) S = players[charId];
     if (!S) return socket.emit('no_player');
-    socket.emit('player_state', publicState(S));
+    safeEmit(socket, 'player_state', publicState(S));
   });
 
   // ================= ПРОСМОТР ПРОФИЛЯ ДРУГОГО ИГРОКА =================
@@ -233,7 +250,7 @@ module.exports = function registerIntents(io, socket, ctx) {
         stats: targetPlayer.stats || { atk: 0, def: 0, hp: 0, mp: 0, crit: 0 }
     };
 
-    socket.emit('player_profile_data', profileData);
+    safeEmit(socket, 'player_profile_data', profileData);
   });
 
   // --- ХАРАКТЕРИСТИКИ ---
@@ -250,7 +267,8 @@ module.exports = function registerIntents(io, socket, ctx) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
         if (step && step.id === 'stats') S.tutorial.ready = true;
     }
-    await savePlayer(S); socket.emit('player_state', publicState(S));
+    await savePlayer(S);
+    // Убрано дублирование socket.emit('player_state', ...)
   });
 
   // --- ОТДЫХ В ЛАГЕРЕ ---
@@ -262,7 +280,7 @@ module.exports = function registerIntents(io, socket, ctx) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
         if (step && step.id === 'heal') S.tutorial.ready = true;
     }
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🔥 Здоровье и мана восстановлены!');
+    await savePlayer(S); socket.emit('toast', '🔥 Здоровье и мана восстановлены!');
   });
 
   // --- ЭКИПИРОВКА ---
@@ -284,7 +302,7 @@ module.exports = function registerIntents(io, socket, ctx) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
         if (step && step.id === 'equip') S.tutorial.ready = true;
     }
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '✅ Предмет надет!');
+    await savePlayer(S); socket.emit('toast', '✅ Предмет надет!');
   });
 
   socket.on('intent:unequip_item', async (data) => {
@@ -293,7 +311,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (!S.equip || !S.equip[actualSlot]) { for (let slot in (S.equip || {})) { if (S.equip[slot]) { actualSlot = slot; break; } } }
     if (!S.equip || !S.equip[actualSlot]) return socket.emit('toast', '❌ Экипировка пуста!');
     const it = S.equip[actualSlot]; S.inv.push(it); S.equip[actualSlot] = null;
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', 'Предмет снят.');
+    await savePlayer(S); socket.emit('toast', 'Предмет снят.');
   });
 
   // --- ПРОДАЖА И РАЗБОР ---
@@ -308,7 +326,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     } else { price = Math.floor(price * 0.3); }
     S.silver += price; S.totalGold = (S.totalGold || 0) + price;
     if (it.count && it.count > 1) { it.count--; } else { S.inv.splice(idx, 1); }
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '💰 Продано за ' + price + ' серебра!');
+    await savePlayer(S); socket.emit('toast', '💰 Продано за ' + price + ' серебра!');
   });
 
   socket.on('intent:dismantle_item', async (data) => {
@@ -319,7 +337,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     const scrap = Math.floor(20 * ((it.tier || 0) + 1)); const dust = Math.floor(10 * ((it.tier || 0) + 1));
     S.materials.scrap = (S.materials.scrap || 0) + scrap; S.materials.dust = (S.materials.dust || 0) + dust;
     if (it.count && it.count > 1) { it.count--; } else { S.inv.splice(idx, 1); }
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', `🔨 Разобрано: +${scrap} лома, +${dust} пыли.`);
+    await savePlayer(S); socket.emit('toast', `🔨 Разобрано: +${scrap} лома, +${dust} пыли.`);
   });
 
   // ⚡ ВЫБРАСЫВАНИЕ ПРЕДМЕТОВ И МАТЕРИАЛОВ
@@ -329,14 +347,14 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (!S || !S.inv[idx]) return;
     const it = S.inv[idx];
     if (it.count && it.count > 1) { it.count--; } else { S.inv.splice(idx, 1); }
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🗑 Предмет выброшен.');
+    await savePlayer(S); socket.emit('toast', '🗑 Предмет выброшен.');
   });
 
   socket.on('intent:throw_material', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
     if (!S || !S.materials[data.key] || S.materials[data.key] <= 0) return;
     S.materials[data.key]--;
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🗑 Материал выброшен.');
+    await savePlayer(S); socket.emit('toast', '🗑 Материал выброшен.');
   });
 
   // --- РАСШИРЕНИЕ ИНВЕНТАРЯ ---
@@ -346,7 +364,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     const cost = 50 + (S.invMax - 20) * 25;
     if (S.silver < cost) return socket.emit('toast', 'Не хватает серебра!');
     S.silver -= cost; S.invMax += 5;
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🎒 Инвентарь расширен до ' + S.invMax + ' слотов!');
+    await savePlayer(S); socket.emit('toast', '🎒 Инвентарь расширен до ' + S.invMax + ' слотов!');
   });
 
   // --- УДАЛЕНИЕ ПЕРСОНАЖА ---
@@ -370,7 +388,7 @@ module.exports = function registerIntents(io, socket, ctx) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
         if (step && step.id === 'skill') S.tutorial.ready = true;
     }
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', `✅ Умение ${sk.name} улучшено до ур. ${currentLv + 1}!`);
+    await savePlayer(S); socket.emit('toast', `✅ Умение ${sk.name} улучшено до ур. ${currentLv + 1}!`);
   });
 
   // --- КВЕСТЫ ---
@@ -384,7 +402,7 @@ module.exports = function registerIntents(io, socket, ctx) {
         if (step && step.id === 'tavern') S.tutorial.ready = true;
     }
     while (S.qBoard.length < 4) { S.qBoard.push(genQuest(S.lvl)); }
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '📋 Заказ взят!');
+    await savePlayer(S); socket.emit('toast', '📋 Заказ взят!');
   });
 
   socket.on('intent:drop_quest', async (data) => {
@@ -392,7 +410,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     const qi = Number(data.index); const q = S.quests[qi]; if (!q) return;
     if (q.chainId) { const ch = S.chains[q.chainId]; if (ch) { ch.status = 'available'; ch.step = 0; } }
     S.quests.splice(qi, 1);
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🏳️ Вы отказались. Прогресс сброшен.');
+    await savePlayer(S); socket.emit('toast', '🏳️ Вы отказались. Прогресс сброшен.');
   });
 
   socket.on('intent:start_chain', async (data) => {
@@ -402,20 +420,20 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (!S.chains) S.chains = {}; const ch = S.chains[chainId];
     if (!ch || ch.status !== 'available') return;
     ch.status = 'active'; ch.step = 0; addChainQuest(S, chain, 0);
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', `📜 Цепочка «${chain.name}» начата!`);
+    await savePlayer(S); socket.emit('toast', `📜 Цепочка «${chain.name}» начата!`);
   });
 
   // --- ОБУЧЕНИЕ ---
   socket.on('intent:accept_tutorial', async () => {
     const charId = socket.data.charId; const S = players[charId]; if (!S || !S.tutorial) return;
     S.tutorial.status = 'active'; S.tutorial.step = 0; S.tutorial.ready = false;
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🎓 Обучение началось!');
+    await savePlayer(S); socket.emit('toast', '🎓 Обучение началось!');
   });
 
   socket.on('intent:decline_tutorial', async () => {
     const charId = socket.data.charId; const S = players[charId]; if (!S || !S.tutorial) return;
     S.tutorial.status = 'declined';
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', 'Обучение пропущено.');
+    await savePlayer(S); socket.emit('toast', 'Обучение пропущено.');
   });
 
   socket.on('intent:claim_tutorial_reward', async () => {
@@ -444,7 +462,7 @@ module.exports = function registerIntents(io, socket, ctx) {
             if (nextStep.id === 'professions' && S.professions && S.professions.mining && S.professions.mining.activeAction) S.tutorial.ready = true;
         }
     }
-    await savePlayer(S); socket.emit('player_state', publicState(S)); socket.emit('toast', '🎁 Награда получена!');
+    await savePlayer(S); socket.emit('toast', '🎁 Награда получена!');
   });
 
   // ================= РАЗЛОМ =================
@@ -512,7 +530,6 @@ module.exports = function registerIntents(io, socket, ctx) {
 
       await savePlayer(S);
       socket.emit('rift_mob_dead', { xp, dropMsg, mobName: rift.mob.name, killed: rift.killed, silver: Math.floor(xp/2), questDoneMsg });
-      socket.emit('player_state', publicState(S)); 
       
       rift.num++; 
       rift.mob = genRiftMob(rift.num); 
@@ -626,7 +643,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
 
     await savePlayer(S);
-    socket.emit('player_state', publicState(S)); 
     socket.emit('toast', potType === 'hp' ? '🧪 Здоровье восстановлено!' : '🔷 Мана восстановлена!');
   });
 
@@ -684,7 +700,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       if (S.materials[potId] <= 0) delete S.materials[potId];
 
       await savePlayer(S);
-      socket.emit('player_state', publicState(S));
       socket.emit('toast', toastMsg);
   });
 
@@ -772,7 +787,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       }
 
       await savePlayer(S);
-      socket.emit('player_state', publicState(S));
   };
 
   socket.on('intent:use_skill', handleSkillUse);
@@ -816,7 +830,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     if (item.luck) item.luck = Math.ceil(item.luck * 1.1);
 
     await savePlayer(S);
-    socket.emit('player_state', publicState(S));
     socket.emit('toast', `✅ Предмет улучшен до +${item.tier}!`);
   });
 
@@ -869,7 +882,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
 
     await savePlayer(S);
-    socket.emit('player_state', publicState(S));
     socket.emit('toast', `🎁 ${chest.name} открыта: ${rewardText}!`);
   });
 
@@ -904,7 +916,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.flags.managerChestClaimed = true;
 
     await savePlayer(S);
-    socket.emit('player_state', publicState(S));
     socket.emit('toast', '🎁 Вы получили Шкатулку с сокровищами!');
   });
 
@@ -924,7 +935,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     S.buffs.managerTime = Date.now() + MANAGER_BUFF_DURATION;
     
     await savePlayer(S);
-    socket.emit('player_state', publicState(S));
     socket.emit('toast', '🔥 Бафф Менеджера активирован на 20 минут!');
   });
 
@@ -943,7 +953,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       else if (data.type === 'mp') S.pot.mp = (S.pot.mp || 0) + 1;
 
       await savePlayer(S);
-      socket.emit('player_state', publicState(S));
       socket.emit('toast', `🧪 Куплено зелье ${data.type.toUpperCase()}!`);
   });
 
@@ -960,7 +969,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       }
       
       await savePlayer(S);
-      socket.emit('player_state', publicState(S));
       socket.emit('toast', '⚡ Крафт ускорен! Заберите предмет.');
   });
 
@@ -1034,7 +1042,6 @@ module.exports = function registerIntents(io, socket, ctx) {
 
       const socketForUser = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === charId);
       if (socketForUser) {
-          socketForUser.emit('player_state', publicState(S));
           socketForUser.emit('toast', msg);
       }
   }
@@ -1087,7 +1094,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       await savePlayer(S);
       scheduleWorkshopTimer(charId, prof, endTime);
 
-      socket.emit('player_state', publicState(S));
       socket.emit('toast', `⏳ Начато: ${item.name}`);
   });
 
@@ -1116,7 +1122,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       
       S.professions[data.prof].activeAction = null;
       await savePlayer(S);
-      socket.emit('player_state', publicState(S));
       socket.emit('toast', '❌ Процесс отменен.');
   });
 
@@ -1248,7 +1253,6 @@ module.exports = function registerIntents(io, socket, ctx) {
 
       S.mailbox.splice(mailIdx, 1);
       await savePlayer(S);
-      socket.emit('player_state', publicState(S));
       socket.emit('toast', '✅ Посылка получена!');
   });
 
@@ -1288,7 +1292,6 @@ module.exports = function registerIntents(io, socket, ctx) {
 
       S.mailbox.splice(mailIdx, 1);
       await savePlayer(S);
-      socket.emit('player_state', publicState(S));
       socket.emit('toast', '❌ Вы отказались от посылки.');
   });
 
@@ -1301,7 +1304,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       if (mailIdx !== -1) {
           S.mailbox.splice(mailIdx, 1);
           await savePlayer(S);
-          socket.emit('player_state', publicState(S));
           socket.emit('toast', '🗑 Письмо удалено');
       }
   });

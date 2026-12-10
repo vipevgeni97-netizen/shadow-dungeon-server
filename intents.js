@@ -144,6 +144,42 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('player_state', publicState(S));
   });
 
+  // ================= ПРОСМОТР ПРОФИЛЯ ДРУГОГО ИГРОКА =================
+  socket.on('intent:get_player_profile', async (data) => {
+    const targetId = data.targetId;
+    if (!targetId) return socket.emit('toast', '❌ Ошибка: не указан ID игрока.');
+
+    let targetPlayer = players[targetId];
+
+    // Если игрока нет в памяти, пробуем загрузить из БД (на случай если он оффлайн)
+    if (!targetPlayer && supabase) {
+        const { data: dbData, error } = await supabase.from('players').select('*').eq('char_id', targetId).single();
+        if (!error && dbData && dbData.data) {
+            targetPlayer = dbData.data;
+        }
+    }
+
+    if (!targetPlayer) {
+        return socket.emit('toast', '❌ Игрок не найден (возможно, не существует).');
+    }
+
+    // Формируем данные для клиента (только то, что нужно для просмотра)
+    const profileData = {
+        id: targetPlayer.charId || targetId,
+        name: targetPlayer.name,
+        lvl: targetPlayer.lvl,
+        cls: targetPlayer.cls,
+        race: targetPlayer.race,
+        points: targetPlayer.points || 0,
+        hp: targetPlayer.hp || 0,
+        mp: targetPlayer.mp || 0,
+        equip: targetPlayer.equip || { weapon: null, armor: null, amulet: null },
+        stats: targetPlayer.stats || { atk: 0, def: 0, hp: 0, mp: 0, crit: 0 } // Базовые статы для расчета на клиенте
+    };
+
+    socket.emit('player_profile_data', profileData);
+  });
+
   // --- ХАРАКТЕРИСТИКИ ---
   socket.on('intent:alloc', async (data) => {
     const charId = socket.data.charId; const S = players[charId];

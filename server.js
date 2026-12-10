@@ -1023,7 +1023,31 @@ socket.on('respond_party_invite', (data) => {
                 if (attacker.hp === 0) attacker.dead = true;
                 broadcastToParty(party, 'player_hit', { targetId: attacker.id, newHp: attacker.hp, isDead: attacker.dead, attackerName: `${enemy.name} (Взрыв)`, dmg: bDmg });
             }
-            socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
+            
+            // ⚡ НАЧИСЛЕНИЕ НАГРАДЫ ЗА УБИЙСТВО МОБА
+            const goldReward = enemy.gold || 10;
+            const xpReward = enemy.xp || 5;
+            const dropPot = Math.random() < 0.4;
+            
+            p.silver = (p.silver || 0) + goldReward;
+            p.totalGold = (p.totalGold || 0) + goldReward;
+            p.xp = (p.xp || 0) + xpReward;
+            if (dropPot) {
+                if (!p.pot) p.pot = { hp: 0, mp: 0 };
+                p.pot.hp = (p.pot.hp || 0) + 1;
+            }
+            
+            // Проверка на левел-ап
+            const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
+            while (p.xp >= XP_NEED(p.lvl)) {
+                p.xp -= XP_NEED(p.lvl);
+                p.lvl++;
+                p.points = (p.points || 0) + 3;
+                socket.emit('toast', `🎉 Уровень ${p.lvl}! +3 очка характеристик.`);
+            }
+            
+            savePlayer(p);
+            socket.emit('monster_reward', { gold: goldReward, xp: xpReward, dropPot: dropPot });
         }
 
         broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, maxHp: enemy.maxHp, isDead: !!enemy.dead, attackerName: attacker.name, dmg, isCrit, newCount: enemy.count || 1 });
@@ -1141,7 +1165,31 @@ socket.on('respond_party_invite', (data) => {
             return;
         } else if (enemy.hp === 0 && enemy.count <= 1) {
             enemy.dead = true;
-            socket.emit('monster_reward', { gold: enemy.gold || 10, xp: enemy.xp || 5, dropPot: Math.random() < 0.4 });
+            
+            // ⚡ НАЧИСЛЕНИЕ НАГРАДЫ ЗА УБИЙСТВО МОБА (УМЕНИЕМ)
+            const goldReward = enemy.gold || 10;
+            const xpReward = enemy.xp || 5;
+            const dropPot = Math.random() < 0.4;
+            
+            p.silver = (p.silver || 0) + goldReward;
+            p.totalGold = (p.totalGold || 0) + goldReward;
+            p.xp = (p.xp || 0) + xpReward;
+            if (dropPot) {
+                if (!p.pot) p.pot = { hp: 0, mp: 0 };
+                p.pot.hp = (p.pot.hp || 0) + 1;
+            }
+            
+            // Проверка на левел-ап
+            const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
+            while (p.xp >= XP_NEED(p.lvl)) {
+                p.xp -= XP_NEED(p.lvl);
+                p.lvl++;
+                p.points = (p.points || 0) + 3;
+                socket.emit('toast', `🎉 Уровень ${p.lvl}! +3 очка характеристик.`);
+            }
+            
+            await savePlayer(p);
+            socket.emit('monster_reward', { gold: goldReward, xp: xpReward, dropPot: dropPot });
         }
 
         broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, isDead: !!enemy.dead, attackerName: attacker.name, dmg: finalDmg, isCrit: false, newCount: enemy.count || 1, skillName: sk.name });

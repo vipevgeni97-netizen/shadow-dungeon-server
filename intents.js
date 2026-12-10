@@ -588,14 +588,18 @@ module.exports = function registerIntents(io, socket, ctx) {
           }
       }, 5000);
 
+      // ⚡ ИСПРАВЛЕННЫЙ ТАЙМЕР СПАВНА: новый моб только если все мертвы
       state.spawnTimer = setInterval(() => {
           if (!activeRifts[charId]) return;
-          activeRifts[charId].num++;
-          const newMob = genRiftMob(activeRifts[charId].num);
-          activeRifts[charId].mobs.push(newMob);
-          activeRifts[charId].nextSpawn = Date.now() + 20000;
-          sendState(); 
-          socket.emit('toast', `🌀 Появился ${newMob.name}!`);
+          const allDead = activeRifts[charId].mobs.every(m => m.dead);
+          if (allDead) {
+              activeRifts[charId].num++;
+              const newMob = genRiftMob(activeRifts[charId].num);
+              activeRifts[charId].mobs.push(newMob);
+              activeRifts[charId].nextSpawn = Date.now() + 20000;
+              sendState(); 
+              socket.emit('toast', `🌀 Появился ${newMob.name}!`);
+          }
       }, 20000);
   });
 

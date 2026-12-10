@@ -443,14 +443,6 @@ module.exports = function registerIntents(io, socket, ctx) {
                   S.silver += q.gold; S.totalGold += q.gold;
                   S.xp += q.xp; 
                   checkLevelUp(S, socket);
-                  if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
-                      const step = TUTORIAL_STEPS[S.tutorial.step];
-                      if (step && step.id === 'bounty') {
-                          S.flags = S.flags || {};
-                          S.flags.bountyCompleted = true;
-                          S.tutorial.ready = true;
-                      }
-                  }
                   questDoneMsg += ` ✅ Квест "${q.title}" выполнен!`;
                   S.quests.splice(i, 1);
               }

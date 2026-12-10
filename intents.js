@@ -1,6 +1,7 @@
 // intents.js
 const { createNewPlayer, publicState } = require('./playerState.js');
-const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem, GATHERING_DATA, CRAFTING_DATA } = require('./gameData.js');
+// ⚡ Добавлен импорт MATERIALS для работы с посылками
+const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem, GATHERING_DATA, CRAFTING_DATA, MATERIALS } = require('./gameData.js');
 
 // ⚡ Формула опыта
 const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
@@ -1065,6 +1066,191 @@ module.exports = function registerIntents(io, socket, ctx) {
       await savePlayer(S);
       socket.emit('player_state', publicState(S));
       socket.emit('toast', '❌ Процесс отменен.');
+  });
+
+  // ================= ПОЧТА И ПОСЫЛКИ =================
+  async function findPlayerByName(name) {
+      let target = Object.values(players).find(p => p.name === name);
+      if (!target && supabase) {
+          const { data } = await supabase.from('players').select('*').filter('data->>name', 'eq', name).single();
+          if (data && data.data) target = data.data;
+      }
+      return target;
+  }
+
+  socket.on('intent:send_letter', async (data) => {
+      const charId = socket.data.charId;
+      const sender = players[charId];
+      if (!sender) return;
+      const { recipientName, text } = data;
+      if (!text || !text.trim()) return socket.emit('toast', '❌ Письмо пустое');
+
+      const recipient = await findPlayerByName(recipientName);
+      if (!recipient) return socket.emit('toast', '❌ Игрок с таким ником не найден!');
+      if (!recipient.mailbox) recipient.mailbox = [];
+
+      recipient.mailbox.push({
+          id: Date.now() + Math.random(),
+          type: 'letter',
+          sender: sender.name,
+          text: text.trim(),
+          date: new Date().toLocaleString()
+      });
+
+      if (players[recipient.charId]) {
+          players[recipient.charId] = recipient;
+          const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === recipient.charId);
+          if (s) { s.emit('player_state', publicState(recipient)); s.emit('toast', '✉️ Вам пришло новое письмо!'); }
+          await savePlayer(recipient);
+      } else if (supabase) {
+          await supabase.from('players').upsert({ char_id: recipient.charId, data: recipient });
+      }
+      socket.emit('toast', '✉️ Письмо отправлено!');
+  });
+
+  socket.on('intent:send_parcel', async (data) => {
+      const charId = socket.data.charId;
+      const sender = players[charId];
+      if (!sender) return;
+      const { to, type, idx, matKey, qty, price } = data;
+
+      const recipient = await findPlayerByName(to);
+      if (!recipient) return socket.emit('toast', '❌ Игрок с таким ником не найден!');
+      if (!recipient.mailbox) recipient.mailbox = [];
+
+      let parcelData = {
+          id: Date.now() + Math.random(),
+          type: 'parcel',
+          sender: sender.name,
+          price: price || 0,
+          date: new Date().toLocaleString()
+      };
+
+      if (type === 'item') {
+          const item = sender.inv[idx];
+          if (!item) return socket.emit('toast', '❌ Предмет не найден!');
+          parcelData.item = item;
+          sender.inv.splice(idx, 1); // Извлекаем предмет из рюкзака
+      } else if (type === 'mat') {
+          if (!sender.materials[matKey] || sender.materials[matKey] < qty) return socket.emit('toast', '❌ Не хватает материалов!');
+          parcelData.matKey = matKey;
+          parcelData.matName = MATERIALS[matKey] ? MATERIALS[matKey].name : matKey;
+          parcelData.icon = MATERIALS[matKey] ? MATERIALS[matKey].icon : '📦';
+          parcelData.qty = qty;
+          sender.materials[matKey] -= qty;
+      }
+
+      recipient.mailbox.push(parcelData);
+
+      await savePlayer(sender);
+      if (players[recipient.charId]) {
+          players[recipient.charId] = recipient;
+          const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === recipient.charId);
+          if (s) { s.emit('player_state', publicState(recipient)); s.emit('toast', '📦 Вам пришла посылка!'); }
+          await savePlayer(recipient);
+      } else if (supabase) {
+          await supabase.from('players').upsert({ char_id: recipient.charId, data: recipient });
+      }
+      socket.emit('toast', '📦 Посылка отправлена!');
+  });
+
+  socket.on('intent:claim_parcel', async (data) => {
+      const charId = socket.data.charId;
+      const S = players[charId];
+      if (!S) return;
+      const { mailId } = data;
+      const mailIdx = S.mailbox.findIndex(m => String(m.id) === String(mailId));
+      if (mailIdx === -1) return;
+      const m = S.mailbox[mailIdx];
+
+      if (S.silver < m.price) return socket.emit('toast', '❌ Не хватает серебра для выкупа!');
+      
+      // Проверка места в инвентаре ДО списания денег
+      if (m.item && S.inv.length >= S.invMax) return socket.emit('toast', '❌ Рюкзак полон!');
+
+      S.silver -= m.price;
+
+      if (m.item) {
+          S.inv.push(m.item);
+      } else {
+          if (!S.materials) S.materials = {};
+          S.materials[m.matKey] = (S.materials[m.matKey] || 0) + m.qty;
+      }
+
+      // Отправляем серебро отправителю
+      if (m.price > 0) {
+          const sender = await findPlayerByName(m.sender);
+          if (sender) {
+              sender.silver = (sender.silver || 0) + m.price;
+              if (players[sender.charId]) {
+                  players[sender.charId] = sender;
+                  await savePlayer(sender);
+                  const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === sender.charId);
+                  if (s) s.emit('toast', `💰 Вам пришло ${m.price} серебра за посылку от ${S.name}!`);
+              } else if (supabase) {
+                  await supabase.from('players').upsert({ char_id: sender.charId, data: sender });
+              }
+          }
+      }
+
+      S.mailbox.splice(mailIdx, 1);
+      await savePlayer(S);
+      socket.emit('player_state', publicState(S));
+      socket.emit('toast', '✅ Посылка получена!');
+  });
+
+  socket.on('intent:decline_parcel', async (data) => {
+      const charId = socket.data.charId;
+      const S = players[charId];
+      if (!S) return;
+      const { mailId } = data;
+      const mailIdx = S.mailbox.findIndex(m => String(m.id) === String(mailId));
+      if (mailIdx === -1) return;
+      const m = S.mailbox[mailIdx];
+
+      const sender = await findPlayerByName(m.sender);
+      if (sender) {
+          if (!sender.mailbox) sender.mailbox = [];
+          sender.mailbox.push({
+              id: Date.now() + Math.random(),
+              type: 'parcel',
+              sender: 'Система (Возврат)',
+              item: m.item,
+              matKey: m.matKey,
+              matName: m.matName,
+              icon: m.icon,
+              qty: m.qty,
+              price: 0,
+              date: new Date().toLocaleString()
+          });
+          if (players[sender.charId]) {
+              players[sender.charId] = sender;
+              await savePlayer(sender);
+              const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === sender.charId);
+              if (s) { s.emit('player_state', publicState(sender)); s.emit('toast', '📦 Ваша посылка была отклонена и возвращена!'); }
+          } else if (supabase) {
+              await supabase.from('players').upsert({ char_id: sender.charId, data: sender });
+          }
+      }
+
+      S.mailbox.splice(mailIdx, 1);
+      await savePlayer(S);
+      socket.emit('player_state', publicState(S));
+      socket.emit('toast', '❌ Вы отказались от посылки.');
+  });
+
+  socket.on('intent:delete_letter', async (data) => {
+      const charId = socket.data.charId;
+      const S = players[charId];
+      if (!S) return;
+      const { mailId } = data;
+      const mailIdx = S.mailbox.findIndex(m => String(m.id) === String(mailId));
+      if (mailIdx !== -1) {
+          S.mailbox.splice(mailIdx, 1);
+          await savePlayer(S);
+          socket.emit('player_state', publicState(S));
+          socket.emit('toast', '🗑 Письмо удалено');
+      }
   });
 
   // ================= ВЫХОД ИЗ БОЯ =================

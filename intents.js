@@ -3,16 +3,13 @@ const crypto = require('crypto');
 const { createNewPlayer, publicState } = require('./playerState.js');
 const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem, GATHERING_DATA, CRAFTING_DATA, MATERIALS } = require('./gameData.js');
 
-// ⚡ Формула опыта
 const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
 
-// ⚡ ФУНКЦИЯ УТОМЛЕНИЯ АТАКИ (4 секунды)
 function applyFatigue(S) {
     const now = Date.now();
     if (!S.lastAttackTime) S.lastAttackTime = 0;
     const elapsed = now - S.lastAttackTime;
     const FATIGUE_MS = 4000;
-    
     let currentAtk = calcStats(S).atk;
     if (elapsed < FATIGUE_MS) {
         const t = elapsed / FATIGUE_MS;
@@ -22,7 +19,6 @@ function applyFatigue(S) {
     return currentAtk;
 }
 
-// ⚡ ФУНКЦИЯ ПРОВЕРКИ ПОВЫШЕНИЯ УРОВНЯ
 function checkLevelUp(S, socket) {
     let leveledUp = false;
     while (S.xp >= XP_NEED(S.lvl)) {
@@ -35,7 +31,6 @@ function checkLevelUp(S, socket) {
     return leveledUp;
 }
 
-// --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ДЛЯ МАСТЕРСКОЙ (РЕСУРСЫ) ---
 function getMatCount(S, matKey) {
     if (matKey === 'potion_hp') return S.pot.hp || 0;
     if (matKey === 'potion_mp') return S.pot.mp || 0;
@@ -71,7 +66,6 @@ function removeMat(S, matKey, amount) {
     S.materials[matKey] -= amount;
 }
 
-// --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ДЛЯ КВЕСТОВ ---
 function genQuest(lvl) {
     const type = Math.random() < 0.6 ? 'hunt' : 'bounty';
     let m, need, gold, xp, title;
@@ -108,14 +102,12 @@ function addChainQuest(S, chain, stepIdx) {
     });
 }
 
-// ⚡ ПРАВИЛЬНЫЙ ДРОП ДЛЯ РАЗЛОМА
 const MONSTER_DROPS = [
   { name: 'Крыло монстра', icon: '🦇', img: 'wing.png', rar: 'rare', slot: 'misc', price: 50, lore: 'Жуткое доказательство победы над тварью из разлома.' },
   { name: 'Рог монстра', icon: '🦄', img: 'horn.png', rar: 'rare', slot: 'misc', price: 60, lore: 'Острый, как клинок. Из него можно сделать отличное оружие.' },
   { name: 'Глаз монстра', icon: '👁️', img: 'eye.png', rar: 'unique', slot: 'misc', price: 100, lore: 'Всё ещё следит за тобой, даже когда ты отворачиваешься...' }
 ];
 
-// ⚡ ФУНКЦИЯ БЕЗОПАСНОЙ ОТПРАВКИ (ЗАЩИТА ОТ ЦИКЛОВ)
 function safeEmit(socket, event, data) {
     try {
         const seen = new WeakSet();
@@ -135,34 +127,22 @@ function safeEmit(socket, event, data) {
 module.exports = function registerIntents(io, socket, ctx) {
   const { players, savePlayer, supabase, parties, battles } = ctx; 
 
-  // Функция для хеширования пароля
   function hashPassword(password) {
       return crypto.createHash('sha256').update(password).digest('hex');
   }
 
-  // ================= ⚡ РЕГИСТРАЦИЯ И ВХОД (ВЫНЕСЕНО НАВЕРХ) =================
   socket.on('intent:auth_register', async (data) => {
     if (!supabase) return socket.emit('auth_error', 'База данных недоступна.');
     const { username, password } = data;
-    
     if (!username || username.length < 3) return socket.emit('auth_error', 'Логин должен быть от 3 символов.');
     if (!password || password.length < 4) return socket.emit('auth_error', 'Пароль должен быть от 4 символов.');
-
     try {
         const { data: existing } = await supabase.from('accounts').select('id').eq('username', username).single();
         if (existing) return socket.emit('auth_error', 'Этот логин уже занят!');
-
         const charId = 'ID_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
         const passHash = hashPassword(password);
-
-        const { error } = await supabase.from('accounts').insert([{
-            id: charId,
-            username: username,
-            password_hash: passHash
-        }]);
-
+        const { error } = await supabase.from('accounts').insert([{ id: charId, username: username, password_hash: passHash }]);
         if (error) throw error;
-
         socket.emit('auth_success', { charId: charId, isNew: true });
     } catch (e) {
         console.error('❌ Ошибка регистрации:', e);
@@ -173,14 +153,11 @@ module.exports = function registerIntents(io, socket, ctx) {
   socket.on('intent:auth_login', async (data) => {
     if (!supabase) return socket.emit('auth_error', 'База данных недоступна.');
     const { username, password } = data;
-
     try {
         const { data: user, error } = await supabase.from('accounts').select('*').eq('username', username).single();
         if (error || !user) return socket.emit('auth_error', 'Неверный логин или пароль.');
-
         const passHash = hashPassword(password);
         if (user.password_hash !== passHash) return socket.emit('auth_error', 'Неверный логин или пароль.');
-
         socket.emit('auth_success', { charId: user.id, isNew: false });
     } catch (e) {
         console.error('❌ Ошибка входа:', e);
@@ -188,7 +165,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
   });
 
-  // ================= СОЗДАНИЕ И ЗАГРУЗКА =================
   socket.on('intent:create_player', async (data) => {
     try {
       const charId = socket.data.charId;
@@ -210,47 +186,28 @@ module.exports = function registerIntents(io, socket, ctx) {
       const { data, error } = await supabase.from('players').select('*').eq('char_id', charId).single();
       if (!error && data && data.data) { S = data.data; players[charId] = S; }
     }
-    
     if (!S) S = players[charId];
     if (!S) return socket.emit('no_player');
     safeEmit(socket, 'player_state', publicState(S));
   });
 
-  // ================= ПРОСМОТР ПРОФИЛЯ ДРУГОГО ИГРОКА =================
   socket.on('intent:get_player_profile', async (data) => {
     const targetId = data.targetId;
     if (!targetId) return socket.emit('toast', '❌ Ошибка: не указан ID игрока.');
-
     let targetPlayer = players[targetId];
-
     if (!targetPlayer && supabase) {
         const { data: dbData, error } = await supabase.from('players').select('*').eq('char_id', targetId).single();
-        if (!error && dbData && dbData.data) {
-            targetPlayer = dbData.data;
-        }
+        if (!error && dbData && dbData.data) { targetPlayer = dbData.data; }
     }
-
-    if (!targetPlayer) {
-        return socket.emit('toast', '❌ Игрок не найден (возможно, не существует).');
-    }
-
+    if (!targetPlayer) return socket.emit('toast', '❌ Игрок не найден (возможно, не существует).');
     const profileData = {
-        id: targetPlayer.charId || targetId,
-        name: targetPlayer.name,
-        lvl: targetPlayer.lvl,
-        cls: targetPlayer.cls,
-        race: targetPlayer.race,
-        points: targetPlayer.points || 0,
-        hp: targetPlayer.hp !== undefined ? targetPlayer.hp : 0,
-        mp: targetPlayer.mp !== undefined ? targetPlayer.mp : 0,
-        equip: targetPlayer.equip || { weapon: null, armor: null, amulet: null },
-        stats: targetPlayer.stats || { atk: 0, def: 0, hp: 0, mp: 0, crit: 0 }
+        id: targetPlayer.charId || targetId, name: targetPlayer.name, lvl: targetPlayer.lvl, cls: targetPlayer.cls, race: targetPlayer.race,
+        points: targetPlayer.points || 0, hp: targetPlayer.hp !== undefined ? targetPlayer.hp : 0, mp: targetPlayer.mp !== undefined ? targetPlayer.mp : 0,
+        equip: targetPlayer.equip || { weapon: null, armor: null, amulet: null }, stats: targetPlayer.stats || { atk: 0, def: 0, hp: 0, mp: 0, crit: 0 }
     };
-
     safeEmit(socket, 'player_profile_data', profileData);
   });
 
-  // --- ХАРАКТЕРИСТИКИ ---
   socket.on('intent:alloc', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
     if (!S || S.points <= 0) return;
@@ -267,7 +224,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S);
   });
 
-  // --- ОТДЫХ В ЛАГЕРЕ ---
   socket.on('intent:camp_rest', async () => {
     const charId = socket.data.charId; const S = players[charId];
     if (!S) return;
@@ -279,7 +235,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('toast', '🔥 Здоровье и мана восстановлены!');
   });
 
-  // --- ЭКИПИРОВКА ---
   socket.on('intent:equip_item', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
     const idx = Number(data.index);
@@ -310,7 +265,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('toast', 'Предмет снят.');
   });
 
-  // --- ПРОДАЖА И РАЗБОР ---
   socket.on('intent:sell_item', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
     const idx = Number(data.index);
@@ -336,7 +290,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('toast', `🔨 Разобрано: +${scrap} лома, +${dust} пыли.`);
   });
 
-  // ⚡ ВЫБРАСЫВАНИЕ ПРЕДМЕТОВ И МАТЕРИАЛОВ
   socket.on('intent:throw_item', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
     const idx = Number(data.index);
@@ -353,7 +306,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('toast', '🗑 Материал выброшен.');
   });
 
-  // --- РАСШИРЕНИЕ ИНВЕНТАРЯ ---
   socket.on('intent:expand_inv', async () => {
     const charId = socket.data.charId; const S = players[charId];
     if (!S) return;
@@ -363,14 +315,12 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('toast', '🎒 Инвентарь расширен до ' + S.invMax + ' слотов!');
   });
 
-  // --- УДАЛЕНИЕ ПЕРСОНАЖА ---
   socket.on('intent:delete_player', async () => {
     const charId = socket.data.charId; if (!charId) return;
     delete players[charId]; if (supabase) { try { await supabase.from('players').delete().eq('char_id', charId); } catch(e) {} }
     socket.emit('player_deleted');
   });
 
-  // --- ПРОКАЧКА УМЕНИЙ ---
   socket.on('intent:upgrade_skill', async (data) => {
     const charId = socket.data.charId; const S = players[charId]; if (!S) return;
     const skId = data.skillId; const classData = CLASSES[S.cls]; if (!classData) return;
@@ -387,7 +337,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('toast', `✅ Умение ${sk.name} улучшено до ур. ${currentLv + 1}!`);
   });
 
-  // --- КВЕСТЫ ---
   socket.on('intent:take_quest', async (data) => {
     const charId = socket.data.charId; const S = players[charId]; if (!S) return;
     const qi = Number(data.index); const q = S.qBoard[qi]; if (!q) return;
@@ -419,7 +368,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('toast', `📜 Цепочка «${chain.name}» начата!`);
   });
 
-  // --- ОБУЧЕНИЕ ---
   socket.on('intent:accept_tutorial', async () => {
     const charId = socket.data.charId; const S = players[charId]; if (!S || !S.tutorial) return;
     S.tutorial.status = 'active'; S.tutorial.step = 0; S.tutorial.ready = false;
@@ -526,6 +474,15 @@ module.exports = function registerIntents(io, socket, ctx) {
 
       rift.mobs = rift.mobs.filter(m => m.id !== deadMob.id);
 
+      // ⚡ Если все мертвы — сразу спавним нового и сбрасываем таймер
+      if (rift.mobs.length === 0) {
+          rift.num++;
+          const newMob = genRiftMob(rift.num);
+          rift.mobs.push(newMob);
+          rift.nextSpawn = Date.now() + 20000; // сбрасываем таймер на 20 сек
+          socket.emit('toast', `🌀 Появился ${newMob.name}!`);
+      }
+
       await savePlayer(S);
       socket.emit('rift_mob_dead', { xp, dropMsg, mobName: deadMob.name, killed: rift.killed, silver: Math.floor(xp/2), questDoneMsg, mobId: deadMob.id });
       
@@ -587,18 +544,15 @@ module.exports = function registerIntents(io, socket, ctx) {
           }
       }, 5000);
 
-      // ⚡ Таймер спавна (срабатывает каждые 20 секунд, но добавляет моба только если все мертвы)
+      // ⚡ Таймер спавна: каждые 20 секунд добавляет ЕЩЕ одного моба
       state.spawnTimer = setInterval(() => {
           if (!activeRifts[charId]) return;
-          const allDead = activeRifts[charId].mobs.every(m => m.dead);
-          if (allDead) {
-              activeRifts[charId].num++;
-              const newMob = genRiftMob(activeRifts[charId].num);
-              activeRifts[charId].mobs.push(newMob);
-              activeRifts[charId].nextSpawn = Date.now() + 20000;
-              sendState(); 
-              socket.emit('toast', `🌀 Появился ${newMob.name}!`);
-          }
+          activeRifts[charId].num++;
+          const newMob = genRiftMob(activeRifts[charId].num);
+          activeRifts[charId].mobs.push(newMob);
+          activeRifts[charId].nextSpawn = Date.now() + 20000;
+          sendState(); 
+          socket.emit('toast', `🌀 Появился ${newMob.name}!`);
       }, 20000);
   });
 
@@ -681,7 +635,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('toast', potType === 'hp' ? '🧪 Здоровье восстановлено!' : '🔷 Мана восстановлена!');
   });
 
-  // ================= ИСПОЛЬЗОВАНИЕ НАСТОЕК И БОЛЬШИХ ЗЕЛИЙ =================
   socket.on('intent:use_tincture', async (data) => {
       const charId = socket.data.charId;
       const S = players[charId];
@@ -738,7 +691,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('toast', toastMsg);
   });
 
-  // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ (ТОЛЬКО РАЗЛОМ) =================
   const handleSkillUse = async (data) => {
       const myCharId = data.charId || socket.data.charId;
       const S = players[myCharId];
@@ -829,7 +781,6 @@ module.exports = function registerIntents(io, socket, ctx) {
   socket.on('intent:use_skill', handleSkillUse);
   socket.on('use_skill', handleSkillUse);
 
-  // ================= КУЗНИЦА (ПОВЫШЕНИЕ ТИРА) =================
   socket.on('intent:forge_item', async (data) => {
     const charId = socket.data.charId; 
     const S = players[charId];
@@ -870,7 +821,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('toast', `✅ Предмет улучшен до +${item.tier}!`);
   });
 
-  // ================= ОТКРЫТИЕ ШКАТУЛКИ =================
   socket.on('intent:open_chest', async (data) => {
     const charId = socket.data.charId; 
     const S = players[charId];
@@ -922,7 +872,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('toast', `🎁 ${chest.name} открыта: ${rewardText}!`);
   });
 
-  // ================= ВЫДАЧА ШКАТУЛКИ ОТ МЕНЕДЖЕРА =================
   socket.on('intent:get_manager_chest', async () => {
     const charId = socket.data.charId; 
     const S = players[charId];
@@ -956,7 +905,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('toast', '🎁 Вы получили Шкатулку с сокровищами!');
   });
 
-  // ================= БАФФ ОТ МЕНЕДЖЕРА =================
   socket.on('intent:manager_buff', async () => {
     const charId = socket.data.charId; 
     const S = players[charId];
@@ -975,7 +923,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('toast', '🔥 Бафф Менеджера активирован на 20 минут!');
   });
 
-  // ================= ПОКУПКА ЗЕЛИЙ =================
   socket.on('intent:buy_potion', async (data) => {
       const charId = socket.data.charId;
       const S = players[charId];
@@ -993,7 +940,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('toast', `🧪 Куплено зелье ${data.type.toUpperCase()}!`);
   });
 
-  // ================= УСКОРЕНИЕ КРАФТА КУЗНИЦЫ =================
   socket.on('intent:craft_speedup', async (data) => {
       const charId = socket.data.charId; 
       const S = players[charId];
@@ -1009,7 +955,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('toast', '⚡ Крафт ускорен! Заберите предмет.');
   });
 
-  // ================= МАСТЕРСКАЯ (СЕРВЕРНЫЕ ТАЙМЕРЫ) =================
   function scheduleWorkshopTimer(charId, prof, endTime) {
       const delay = endTime - Date.now();
       if (delay <= 0) {
@@ -1162,7 +1107,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('toast', '❌ Процесс отменен.');
   });
 
-  // ================= ПОЧТА И ПОСЫЛКИ =================
   async function findPlayerByName(name) {
       let target = Object.values(players).find(p => p.name === name);
       if (!target && supabase) {
@@ -1260,7 +1204,6 @@ module.exports = function registerIntents(io, socket, ctx) {
 
       if (S.silver < m.price) return socket.emit('toast', '❌ Не хватает серебра для выкупа!');
       
-      // Проверка места в инвентаре ДО списания денег
       if (m.item && S.inv.length >= S.invMax) return socket.emit('toast', '❌ Рюкзак полон!');
 
       S.silver -= m.price;
@@ -1272,7 +1215,6 @@ module.exports = function registerIntents(io, socket, ctx) {
           S.materials[m.matKey] = (S.materials[m.matKey] || 0) + m.qty;
       }
 
-      // Отправляем серебро отправителю
       if (m.price > 0) {
           const sender = await findPlayerByName(m.sender);
           if (sender) {
@@ -1345,7 +1287,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       }
   });
 
-  // ================= ВЫХОД ИЗ БОЯ =================
   socket.on('intent:leave_combat', async () => {
     const charId = socket.data.charId;
     

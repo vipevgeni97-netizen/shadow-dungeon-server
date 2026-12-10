@@ -338,7 +338,10 @@ io.on('connection', (socket) => {
     
     socket.on('get_chat_history', async (channel) => {
         if (channel.startsWith('party_')) {
-            return socket.emit('chat_history', { channel, messages: [] });
+            // ⚡ ОТДАЕМ ИСТОРИЮ ИЗ ПАМЯТИ ГРУППЫ
+            const partyId = channel.replace('party_', '');
+            const party = parties[partyId];
+            return socket.emit('chat_history', { channel, messages: party ? (party.chatHistory || []) : [] });
         }
 
         if (!supabase) return socket.emit('chat_history', { channel, messages: [] });
@@ -398,6 +401,11 @@ io.on('connection', (socket) => {
             const partyId = channel.replace('party_', '');
             const party = parties[partyId];
             if (party) {
+                // ⚡ СОХРАНЯЕМ В ИСТОРИЮ ГРУППЫ
+                if (!party.chatHistory) party.chatHistory = [];
+                party.chatHistory.push(msg);
+                if (party.chatHistory.length > 50) party.chatHistory.shift();
+
                 broadcastToParty(party, 'new_chat_message', msg);
             }
         } else {
@@ -773,7 +781,8 @@ io.on('connection', (socket) => {
             dungeonId: data.dungeonId, 
             difficulty: data.difficulty || 'bronze',
             currentStage: 0, wave: 0, enemies: [], bossPhase: false, bossTurn: 0, healBoss: false,
-            lootParticipants: []
+            lootParticipants: [],
+            chatHistory: [] // ⚡ ДОБАВЛЕНО
         };
         
         socket.join(partyId);
@@ -832,7 +841,7 @@ io.on('connection', (socket) => {
                     gold: q.gold, xp: q.xp, count: 1
                 }], 
                 bossPhase: true, bossTurn: 0, healBoss: false, lootParticipants: [],
-                isBounty: true, bountyQuest: q 
+                isBounty: true, bountyQuest: q, chatHistory: [] // ⚡ ДОБАВЛЕНО
             };
 
             const party = parties[partyId];
@@ -858,7 +867,8 @@ io.on('connection', (socket) => {
                 equip: p.equip || {}, offline: false, dead: false
             }],
             status: 'in_progress', dungeonId: data.dungeonId, difficulty: data.difficulty || 'bronze',
-            currentStage: 0, wave: 0, enemies: [], bossPhase: false, bossTurn: 0, healBoss: false, lootParticipants: []
+            currentStage: 0, wave: 0, enemies: [], bossPhase: false, bossTurn: 0, healBoss: false, lootParticipants: [],
+            chatHistory: [] // ⚡ ДОБАВЛЕНО
         };
 
         const party = parties[partyId];

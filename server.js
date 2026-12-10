@@ -26,6 +26,27 @@ const activeCrafts = {};
 const activeWorkshop = {}; 
 const auctionLots = {}; 
 
+// ⚡ БЕЗОПАСНАЯ ФУНКЦИЯ ОТПРАВКИ (ЗАЩИТА ОТ ЦИКЛИЧЕСКИХ ССЫЛОК)
+function safeEmit(target, event, data) {
+    try {
+        const seen = new WeakSet();
+        const clean = JSON.parse(JSON.stringify(data, (key, value) => {
+            if (typeof value === 'object' && value !== null) {
+                if (seen.has(value)) return '[Circular]';
+                seen.add(value);
+            }
+            return value;
+        }));
+        if (target && typeof target.emit === 'function') {
+            target.emit(event, clean);
+        } else {
+            io.to(target).emit(event, clean); // Если передан ID комнаты
+        }
+    } catch (e) {
+        console.error('❌ Ошибка сериализации при отправке', event, e.message);
+    }
+}
+
 function applyFatigue(p) {
     const now = Date.now();
     if (!p.lastAttackTime) p.lastAttackTime = 0;
@@ -68,7 +89,7 @@ async function savePlayer(S) {
     }
     
     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === S.charId);
-    if (s) s.emit('player_state', publicState(S));
+    if (s) safeEmit(s, 'player_state', publicState(S)); // ⚡ Используем safeEmit
 }
 
 async function loadAllDataFromDB() {
@@ -287,7 +308,7 @@ io.on('connection', (socket) => {
     });
 
     registerIntents(io, socket, {
-        players, savePlayer, supabase, parties, auctionLots, worldBoss, activeCrafts, activeWorkshop, battles: {} 
+        players, savePlayer, supabase, parties, auctionLots, worldBoss, activeCrafts, activeWorkshop, battles: {}, safeEmit
     });
 
     registerAuctionIntents(io, socket, {
@@ -305,10 +326,10 @@ io.on('connection', (socket) => {
                 member.offline = false;
                 socket.join(pId);
                 
-                socket.emit('party_updated', party);
+                safeEmit(socket, 'party_updated', party);
                 if (party.status === 'in_progress') {
-                    socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
-                    socket.emit('dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, wave: party.wave } });
+                    safeEmit(socket, 'sync_battle_state', { foes: party.enemies, partyMembers: party.members });
+                    safeEmit(socket, 'dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, wave: party.wave } });
                 }
                 break;
             }
@@ -383,7 +404,6 @@ io.on('connection', (socket) => {
             io.emit('new_chat_message', msg); 
         }
         
-        socket.emit('player_state', publicState(p)); 
         await savePlayer(p);
     });
 
@@ -393,10 +413,10 @@ io.on('connection', (socket) => {
             const { data } = await supabase.from('players').select('*').eq('char_id', charId).single();
             if (data && data.data) {
                 players[charId] = data.data; 
-                socket.emit('player_state', publicState(data.data));
-            } else { socket.emit('player_state', null); }
+                safeEmit(socket, 'player_state', publicState(data.data));
+            } else { safeEmit(socket, 'player_state', null); }
             socket.emit('world_boss_status', worldBoss);
-        } catch (e) { socket.emit('player_state', null); }
+        } catch (e) { safeEmit(socket, 'player_state', null); }
     });
 
     socket.on('save_player', () => {});
@@ -421,7 +441,7 @@ io.on('connection', (socket) => {
         if (stoneIdx !== -1) {
             p.inv.splice(stoneIdx, 1);
             p.hasTpStone = false;
-            socket.emit('player_state', publicState(p)); 
+            safeEmit(socket, 'player_state', publicState(p)); 
         }
 
         if (!worldBoss.playersInFight.includes(socket.data.charId)) {
@@ -433,7 +453,7 @@ io.on('connection', (socket) => {
             return { id, name: pl ? pl.name : 'Неизвестный', hp: pl ? pl.hp : 0, maxHp: pl ? calcStats(pl).hpMax : 100, dead: pl ? pl.hp <= 0 : true };
         });
 
-        socket.emit('world_boss_state', { ...worldBoss, participants });
+        safeEmit(socket, 'world_boss_state', { ...worldBoss, participants });
     });
 
     socket.on('attack_world_boss', () => {
@@ -469,7 +489,7 @@ io.on('connection', (socket) => {
                     if (!players[pid].inv) players[pid].inv = [];
                     loot.forEach(it => players[pid].inv.push(it));
                     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === pid);
-                    if (s) { s.emit('world_boss_defeated', { loot }); s.emit('player_state', publicState(players[pid])); }
+                    if (s) { safeEmit(s, 'world_boss_defeated', { loot }); safeEmit(s, 'player_state', publicState(players[pid])); }
                 }
             });
             io.emit('world_boss_failed'); 
@@ -519,7 +539,7 @@ io.on('connection', (socket) => {
         const CRAFT_TIME = 3600000; 
         activeCrafts[charId] = { prefix, type, name, endTime: Date.now() + CRAFT_TIME };
 
-        socket.emit('player_state', publicState(p)); 
+        safeEmit(socket, 'player_state', publicState(p)); 
         socket.emit('craft_started', { key: prefix + '_' + type, endTime: activeCrafts[charId].endTime });
         
         setTimeout(() => {
@@ -538,7 +558,7 @@ io.on('connection', (socket) => {
                 if (!players[charId].inv) players[charId].inv = [];
                 players[charId].inv.push(it);
                 socket.emit('craft_finished', { item: it, key: craft.prefix + '_' + craft.type });
-                socket.emit('player_state', publicState(players[charId]));
+                safeEmit(socket, 'player_state', publicState(players[charId]));
             }
             delete activeCrafts[charId];
         }, CRAFT_TIME);
@@ -589,7 +609,7 @@ io.on('connection', (socket) => {
         }
 
         activeWorkshop[charId] = { prof, itemId, queueCount, endTime: Date.now() + (item.timeSec * 1000), isGathering };
-        socket.emit('player_state', publicState(p));
+        safeEmit(socket, 'player_state', publicState(p));
         socket.emit('workshop_started', { prof, itemId, endTime: activeWorkshop[charId].endTime, queueCount });
 
         setTimeout(() => {
@@ -606,7 +626,7 @@ io.on('connection', (socket) => {
             }
 
             socket.emit('workshop_finished', { prof, itemId });
-            socket.emit('player_state', publicState(players[charId]));
+            safeEmit(socket, 'player_state', publicState(players[charId]));
             
             if (act.queueCount > 1) {
                 act.queueCount--;
@@ -699,7 +719,7 @@ io.on('connection', (socket) => {
 
         socket.join(partyId);
         
-        socket.emit('join_success', party);
+        safeEmit(socket, 'join_success', party);
         broadcastToParty(party, 'party_updated', party);
         if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
     });
@@ -723,11 +743,11 @@ io.on('connection', (socket) => {
                 member.offline = false;
                 socket.join(party.id);
                 
-                socket.emit('party_updated', party);
+                safeEmit(socket, 'party_updated', party);
                 
                 if (party.status === 'in_progress') {
-                    socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
-                    socket.emit('dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, wave: party.wave } });
+                    safeEmit(socket, 'sync_battle_state', { foes: party.enemies, partyMembers: party.members });
+                    safeEmit(socket, 'dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, wave: party.wave } });
                 }
             }
         }
@@ -777,7 +797,7 @@ io.on('connection', (socket) => {
             });
             socket.join(data.partyId);
             broadcastToParty(party, 'party_updated', party);
-            socket.emit('join_success', party);
+            safeEmit(socket, 'join_success', party);
             if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
         } else {
             socket.emit('error_msg', 'Группа не найдена или уже началась.');
@@ -820,7 +840,7 @@ io.on('connection', (socket) => {
             
             socket.join(partyId);
             
-            socket.emit('bounty_started', { 
+            safeEmit(socket, 'bounty_started', { 
                 battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name } 
             });
             
@@ -846,7 +866,7 @@ io.on('connection', (socket) => {
         
         socket.join(partyId);
         spawnWave(party);
-        socket.emit('dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name, wave: 1 } });
+        safeEmit(socket, 'dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name, wave: 1 } });
         startEnemyTurnLoop(partyId);
         startRegenLoop(partyId);
     });
@@ -882,7 +902,7 @@ io.on('connection', (socket) => {
             if (parties[pId].members.some(m => m.id === socket.data.charId)) { party = parties[pId]; break; }
         }
         if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
-        socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
+        safeEmit(socket, 'sync_battle_state', { foes: party.enemies, partyMembers: party.members });
     });
 
     socket.on('player_attack', (data) => {
@@ -1024,7 +1044,7 @@ io.on('connection', (socket) => {
         if (sk.type === 'buff') p.skillCooldowns[sk.id] = Date.now() + 80000;
         else if (sk.cd) p.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000);
         
-        socket.emit('player_state', publicState(p));
+        safeEmit(socket, 'player_state', publicState(p));
 
         if (sk.heal || sk.type === 'massheal') {
             const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));
@@ -1343,7 +1363,7 @@ function checkWaveCleared(party) {
                     
                     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === p.charId);
                     if (s) {
-                        s.emit('player_state', publicState(p));
+                        safeEmit(s, 'player_state', publicState(p));
                         s.emit('toast', `🎯 Заказ выполнен! Получено: ${q.gold} серебра, ${q.xp} опыта.`);
                         s.emit('bounty_finished');
                     }
@@ -1481,7 +1501,7 @@ function startRegenLoop(partyId) {
 
                     if (actualHp > 0 || actualMp > 0) {
                         const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-                        if (s) s.emit('player_state', publicState(p));
+                        if (s) safeEmit(s, 'player_state', publicState(p));
 
                         broadcastToParty(party, 'system_msg', { 
                             text: `💚 ${m.name} восстанавливает ${actualHp} HP и ${actualMp} MP (регенерация). Теперь: ${m.hp}/${st.hpMax} HP, ${p.mp}/${st.mpMax} MP.` 
@@ -1620,7 +1640,7 @@ function startEnemyTurnLoop(partyId) {
         if (realPlayer) {
             realPlayer.hp = target.hp;
             const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === target.id);
-            if (s) s.emit('player_state', publicState(realPlayer));
+            if (s) safeEmit(s, 'player_state', publicState(realPlayer));
         }
 
         broadcastToParty(party, 'player_hit', { 
@@ -1702,7 +1722,7 @@ function broadcastToParty(party, event, data) {
         }
     }
 
-    io.to(party.id).emit(event, cleanData);
+    safeEmit(party.id, event, cleanData); // ⚡ Используем safeEmit для комнаты
 }
 
 const PORT = process.env.PORT || 3000;

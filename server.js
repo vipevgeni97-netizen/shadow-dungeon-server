@@ -495,7 +495,14 @@ io.on('connection', (socket) => {
             return { id, name: pl ? pl.name : 'Неизвестный', hp: pl ? pl.hp : 0, maxHp: pl ? calcStats(pl).hpMax : 100, dead: pl ? pl.hp <= 0 : true };
         });
 
-        safeEmit(socket, 'world_boss_state', { ...worldBoss, participants });
+        // ⚡ ЖЕСТКАЯ ГАРАНТИЯ, что при отправке hp не будет 0
+        let bossData = { ...worldBoss, participants };
+        if (bossData.hp <= 0) {
+            bossData.hp = 500000;
+            bossData.maxHp = 500000;
+        }
+        
+        safeEmit(socket, 'world_boss_state', bossData);
     });
 
     socket.on('attack_world_boss', () => {
@@ -540,7 +547,6 @@ io.on('connection', (socket) => {
         }
     });
 
-    // ⚡ НОВЫЙ ОБРАБОТЧИК: УМЕНИЯ ПО МИРОВОМУ БОССУ
     socket.on('world_boss_skill_hit', (data) => {
         if (!worldBoss.active) return;
         const charId = socket.data.charId;

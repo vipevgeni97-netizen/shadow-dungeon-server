@@ -559,6 +559,19 @@ io.on('connection', (socket) => {
         const sk = CLASSES[p.cls].skills.find(s => s.id === data.skillId);
         if (!sk) return;
 
+        // ⚡ ДОБАВЛЕНА ПРОВЕРКА И СПИСАНИЕ МАНЫ
+        if (!p.skillCooldowns) p.skillCooldowns = {};
+        if (p.skillCooldowns[sk.id] > Date.now()) return;
+        if (p.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
+        
+        p.mp -= sk.cost;
+        if (sk.type === 'buff') p.skillCooldowns[sk.id] = Date.now() + 80000;
+        else if (sk.cd) p.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000);
+        else p.skillCooldowns[sk.id] = Date.now() + 5000; // Базовый КД 5 сек
+
+        safeEmit(socket, 'player_state', publicState(p)); // Обновляем ману на клиенте
+        // =================================================
+
         const lv = p.skillLv[sk.id] || 1;
         const mult = (sk.mult || 1) * (1 + 0.15 * (lv - 1));
         
@@ -574,7 +587,7 @@ io.on('connection', (socket) => {
             return { id, name: pl ? pl.name : 'Неизвестный', hp: pl ? pl.hp : 0, maxHp: pl ? calcStats(pl).hpMax : 100, dead: pl ? pl.hp <= 0 : true };
         });
 
-        io.emit('world_boss_damage', { charId, name: p.name, dmg, isCrit: data.isCrit, newHp: worldBoss.hp, participants, skillName: data.skillName });
+          io.emit('world_boss_damage', { charId, name: p.name, dmg, isCrit: data.isCrit, newHp: worldBoss.hp, participants, skillName: data.skillName });
 
         if (worldBoss.hp === 0) {
             worldBoss.active = false;
@@ -592,7 +605,7 @@ io.on('connection', (socket) => {
             io.emit('world_boss_failed', { nextSpawnTime: worldBoss.nextSpawnTime }); 
             setTimeout(spawnWorldBoss, 5 * 60 * 60 * 1000);
         }
-    });
+    });  
 
     socket.on('leave_world_boss', () => {
         if (worldBoss.active) {

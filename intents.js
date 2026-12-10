@@ -171,10 +171,10 @@ module.exports = function registerIntents(io, socket, ctx) {
         cls: targetPlayer.cls,
         race: targetPlayer.race,
         points: targetPlayer.points || 0,
-        hp: targetPlayer.hp || 0,
-        mp: targetPlayer.mp || 0,
+        hp: targetPlayer.hp !== undefined ? targetPlayer.hp : 0,
+        mp: targetPlayer.mp !== undefined ? targetPlayer.mp : 0,
         equip: targetPlayer.equip || { weapon: null, armor: null, amulet: null },
-        stats: targetPlayer.stats || { atk: 0, def: 0, hp: 0, mp: 0, crit: 0 } // Базовые статы для расчета на клиенте
+        stats: targetPlayer.stats || { atk: 0, def: 0, hp: 0, mp: 0, crit: 0 }
     };
 
     socket.emit('player_profile_data', profileData);

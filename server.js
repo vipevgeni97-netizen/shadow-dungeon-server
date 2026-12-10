@@ -434,17 +434,33 @@ io.on('connection', (socket) => {
                 players[charId] = data.data; 
                 safeEmit(socket, 'player_state', publicState(data.data));
             } else { safeEmit(socket, 'player_state', null); }
+            
+            // ⚡ ЗАЩИТА: Восстанавливаем HP босса, если он активен, но hp = 0
+            if (worldBoss.active && worldBoss.hp <= 0) {
+                worldBoss.hp = worldBoss.maxHp || 500000;
+            }
             socket.emit('world_boss_status', worldBoss);
         } catch (e) { safeEmit(socket, 'player_state', null); }
     });
 
     socket.on('save_player', () => {});
 
-    socket.on('get_world_boss_status', () => { socket.emit('world_boss_status', worldBoss); });
+    socket.on('get_world_boss_status', () => { 
+        // ⚡ ЗАЩИТА: Восстанавливаем HP босса, если он активен, но hp = 0
+        if (worldBoss.active && worldBoss.hp <= 0) {
+            worldBoss.hp = worldBoss.maxHp || 500000;
+        }
+        socket.emit('world_boss_status', worldBoss); 
+    });
 
     socket.on('join_world_boss', async () => {
         if (!worldBoss.active) return socket.emit('craft_error', 'Босс уже мертв или ушел!');
         
+        // ⚡ ЗАЩИТА: Восстанавливаем HP босса, если он активен, но hp = 0
+        if (worldBoss.hp <= 0) {
+            worldBoss.hp = worldBoss.maxHp || 500000;
+        }
+
         let p = players[socket.data.charId];
         if (!p && supabase) {
             try {

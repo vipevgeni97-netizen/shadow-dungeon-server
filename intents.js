@@ -1,7 +1,6 @@
 // intents.js
 const crypto = require('crypto');
 const { createNewPlayer, publicState } = require('./playerState.js');
-// ⚡ Добавлен импорт MATERIALS для работы с посылками
 const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem, GATHERING_DATA, CRAFTING_DATA, MATERIALS } = require('./gameData.js');
 
 // ⚡ Формула опыта
@@ -119,37 +118,12 @@ const MONSTER_DROPS = [
 module.exports = function registerIntents(io, socket, ctx) {
   const { players, savePlayer, supabase, parties, battles } = ctx; 
 
-  // --- СОЗДАНИЕ И ЗАГРУЗКА ---
-  socket.on('intent:create_player', async (data) => {
-    try {
-      const charId = socket.data.charId;
-      if (!charId) return socket.emit('error_msg', 'no_char_id');
-      if (players[charId]) return socket.emit('player_state', publicState(players[charId]));
-      const S = createNewPlayer({ name: data && data.name, race: data && data.race, cls: data && data.cls, charId: charId });
-      while (S.qBoard.length < 4) { S.qBoard.push(genQuest(S.lvl)); }
-      players[charId] = S;
-      await savePlayer(S);
-      socket.emit('toast', 'Персонаж создан!');
-    } catch (e) { socket.emit('error_msg', 'create_failed: ' + e.message); }
-  });
+  // Функция для хеширования пароля
+  function hashPassword(password) {
+      return crypto.createHash('sha256').update(password).digest('hex');
+  }
 
-  socket.on('intent:request_state', async () => {
-    const charId = socket.data.charId;
-    if (!charId) return socket.emit('error_msg', 'no_char_id');
-    let S = null;
-    if (supabase) {
-      const { data, error } = await supabase.from('players').select('*').eq('char_id', charId).single();
-      if (!error && data && data.data) { S = data.data; players[charId] = S; }
-    }
-    // Функция для хеширования пароля
-function hashPassword(password) {
-    return crypto.createHash('sha256').update(password).digest('hex');
-}
-
-// ВНУТРИ module.exports = function registerIntents(io, socket, ctx) {
-  // ... существующие обработчики ...
-
-  // ================= РЕГИСТРАЦИЯ И ВХОД =================
+  // ================= ⚡ РЕГИСТРАЦИЯ И ВХОД (ВЫНЕСЕНО НАВЕРХ) =================
   socket.on('intent:auth_register', async (data) => {
     if (!supabase) return socket.emit('auth_error', 'База данных недоступна.');
     const { username, password } = data;
@@ -176,7 +150,7 @@ function hashPassword(password) {
 
         socket.emit('auth_success', { charId: charId, isNew: true });
     } catch (e) {
-        console.error(e);
+        console.error('❌ Ошибка регистрации:', e);
         socket.emit('auth_error', 'Ошибка сервера при регистрации.');
     }
   });
@@ -195,10 +169,34 @@ function hashPassword(password) {
         // Успешный вход, отправляем charId
         socket.emit('auth_success', { charId: user.id, isNew: false });
     } catch (e) {
-        console.error(e);
+        console.error('❌ Ошибка входа:', e);
         socket.emit('auth_error', 'Ошибка сервера при входе.');
     }
   });
+
+  // ================= СОЗДАНИЕ И ЗАГРУЗКА =================
+  socket.on('intent:create_player', async (data) => {
+    try {
+      const charId = socket.data.charId;
+      if (!charId) return socket.emit('error_msg', 'no_char_id');
+      if (players[charId]) return socket.emit('player_state', publicState(players[charId]));
+      const S = createNewPlayer({ name: data && data.name, race: data && data.race, cls: data && data.cls, charId: charId });
+      while (S.qBoard.length < 4) { S.qBoard.push(genQuest(S.lvl)); }
+      players[charId] = S;
+      await savePlayer(S);
+      socket.emit('toast', 'Персонаж создан!');
+    } catch (e) { socket.emit('error_msg', 'create_failed: ' + e.message); }
+  });
+
+  socket.on('intent:request_state', async () => {
+    const charId = socket.data.charId;
+    if (!charId) return socket.emit('error_msg', 'no_char_id');
+    let S = null;
+    if (supabase) {
+      const { data, error } = await supabase.from('players').select('*').eq('char_id', charId).single();
+      if (!error && data && data.data) { S = data.data; players[charId] = S; }
+    }
+    
     if (!S) S = players[charId];
     if (!S) return socket.emit('no_player');
     socket.emit('player_state', publicState(S));
@@ -211,7 +209,6 @@ function hashPassword(password) {
 
     let targetPlayer = players[targetId];
 
-    // Если игрока нет в памяти, пробуем загрузить из БД (на случай если он оффлайн)
     if (!targetPlayer && supabase) {
         const { data: dbData, error } = await supabase.from('players').select('*').eq('char_id', targetId).single();
         if (!error && dbData && dbData.data) {
@@ -223,7 +220,6 @@ function hashPassword(password) {
         return socket.emit('toast', '❌ Игрок не найден (возможно, не существует).');
     }
 
-    // Формируем данные для клиента (только то, что нужно для просмотра)
     const profileData = {
         id: targetPlayer.charId || targetId,
         name: targetPlayer.name,
@@ -651,7 +647,6 @@ function hashPassword(password) {
 
       let toastMsg = '';
 
-      // Обработка настоек (баффы)
       if (potId === 'potion_attack') {
           S.buffs.atk = 20;
           S.buffs.atkTime = now + 5 * 60 * 1000;
@@ -674,7 +669,6 @@ function hashPassword(password) {
           S.buffs.mpTime = now + 10 * 60 * 1000;
           toastMsg = '💠 Вы выпили Элексир Маны (+20 MP)!';
       }
-      // Обработка больших зелий (мгновенный хил)
       else if (potId === 'potion_hp_big') {
           S.hp = Math.min(st.hpMax, S.hp + 750);
           toastMsg = '🧪 Вы выпили большое зелье (+750 HP)!';
@@ -686,7 +680,6 @@ function hashPassword(password) {
           return;
       }
 
-      // Списываем зелье
       S.materials[potId]--;
       if (S.materials[potId] <= 0) delete S.materials[potId];
 
@@ -1184,6 +1177,7 @@ function hashPassword(password) {
           price: price || 0,
           date: new Date().toLocaleString()
       };
+
 
       if (type === 'item') {
           const item = sender.inv[idx];

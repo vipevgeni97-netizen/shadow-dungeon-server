@@ -26,7 +26,7 @@ const activeCrafts = {};
 const activeWorkshop = {}; 
 const auctionLots = {}; 
 
-// ⚡ БЕЗОПАСНАЯ ФУНКЦИЯ ОТПРАВКИ (ЗАЩИТА ОТ ЦИКЛИЧЕСКИХ ССЫЛОК)
+// ⚡ БЕЗОПАСНАЯ ФУНКЦИЯ ОТПРАВКИ (ЗАЩИТА ОТ ЦИКЛОВ)
 function safeEmit(target, event, data) {
     try {
         const seen = new WeakSet();
@@ -40,7 +40,7 @@ function safeEmit(target, event, data) {
         if (target && typeof target.emit === 'function') {
             target.emit(event, clean);
         } else {
-            io.to(target).emit(event, clean); // Если передан ID комнаты
+            io.to(target).emit(event, clean);
         }
     } catch (e) {
         console.error('❌ Ошибка сериализации при отправке', event, e.message);
@@ -89,7 +89,7 @@ async function savePlayer(S) {
     }
     
     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === S.charId);
-    if (s) safeEmit(s, 'player_state', publicState(S)); // ⚡ Используем safeEmit
+    if (s) safeEmit(s, 'player_state', publicState(S));
 }
 
 async function loadAllDataFromDB() {
@@ -1683,7 +1683,6 @@ function broadcastToParty(party, event, data) {
             id: party.id, leaderId: party.leaderId, leaderName: party.leaderName,
             members: party.members.map(m => {
                 if (isWaiting) {
-                    // ⚡ Берем свежие данные из памяти players, чтобы отдать полный профиль
                     const p = players[m.id] || {};
                     return {
                         id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl,
@@ -1693,7 +1692,6 @@ function broadcastToParty(party, event, data) {
                         calculatedStats: calcStats(p)
                     };
                 } else {
-                    // ⚡ В БОЮ отдаем ТОЛЬКО нужное
                     return {
                         id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl, 
                         cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef
@@ -1705,24 +1703,29 @@ function broadcastToParty(party, event, data) {
             enemies: party.enemies, bossPhase: party.bossPhase, bossTurn: party.bossTurn, healBoss: party.healBoss
         };
     } 
-    else if (event === 'dungeon_started' || event === 'sync_battle_state') {
+    else if (event === 'dungeon_started') {
         const cleanMembers = party.members.map(m => ({
             id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl, 
             cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef
         }));
 
-        if (event === 'dungeon_started' && data.battleState) {
+        if (data.battleState) {
             data.battleState.partyMembers = cleanMembers;
             data.battleState.foes = party.enemies;
             cleanData = data;
-        } else if (event === 'sync_battle_state') {
-            cleanData = { foes: party.enemies, partyMembers: cleanMembers };
         } else {
-            cleanData = { ...data };
+            cleanData = { battleState: { partyMembers: cleanMembers, foes: party.enemies } };
         }
     }
+    else if (event === 'sync_battle_state') {
+        const cleanMembers = party.members.map(m => ({
+            id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl, 
+            cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef
+        }));
+        cleanData = { foes: party.enemies, partyMembers: cleanMembers };
+    }
 
-    safeEmit(party.id, event, cleanData); // ⚡ Используем safeEmit для комнаты
+    safeEmit(party.id, event, cleanData);
 }
 
 const PORT = process.env.PORT || 3000;

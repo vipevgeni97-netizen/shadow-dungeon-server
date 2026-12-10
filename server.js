@@ -326,7 +326,29 @@ io.on('connection', (socket) => {
         players, savePlayer, supabase, auctionLots, publicState
     });
 
-    socket.on('set_char_id', (charId) => { socket.data.charId = charId; });
+    // ⚡ ВОССТАНОВЛЕНИЕ ИГРОКА В ГРУППЕ ПРИ ПЕРЕЗАГРУЗКЕ
+    socket.on('set_char_id', (charId) => { 
+        socket.data.charId = charId; 
+        
+        for (const pId in parties) {
+            const party = parties[pId];
+            const member = party.members.find(m => m.id === charId);
+            if (member) {
+                member.socketId = socket.id;
+                member.offline = false;
+                socket.join(pId);
+                console.log(`🔄 Игрок ${charId} восстановлен в группе ${pId}`);
+                
+                // Отправляем данные группы клиенту
+                socket.emit('party_updated', party);
+                if (party.status === 'in_progress') {
+                    socket.emit('sync_battle_state', { foes: party.enemies, partyMembers: party.members });
+                    socket.emit('dungeon_started', { battleState: { foes: party.enemies, partyMembers: party.members, wave: party.wave } });
+                }
+                break;
+            }
+        }
+    });
     
     // ⚡ ПОЛУЧЕНИЕ ИСТОРИИ ЧАТА (Таверна, Аукцион или Группа)
     socket.on('get_chat_history', async (channel) => {
@@ -1302,7 +1324,7 @@ socket.on('respond_party_invite', (data) => {
                         if (currentParty.lootTimer) clearTimeout(currentParty.lootTimer);
                         if (supabase) supabase.from('active_parties').delete().eq('id', partyId).then();
                     }
-                }, 60000); 
+                }, 300000); // ⚡ Увеличено время до 5 минут
             }
         }
     });

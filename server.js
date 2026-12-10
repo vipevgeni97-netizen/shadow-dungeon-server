@@ -62,9 +62,13 @@ function applyFatigue(p) {
     return currentAtk;
 }
 
+// ⚡ ИЗМЕНЕНО: Инициализируем босса сразу с 500000 HP
 let worldBoss = {
-    active: false, hp: 0, maxHp: 0, endTime: 0,
-    nextSpawnTime: Date.now() + 10000, // ⚡ Через 10 секунд после старта
+    active: false, 
+    hp: 500000,     
+    maxHp: 500000,  
+    endTime: 0,
+    nextSpawnTime: Date.now() + 10000, 
     damageStats: {}, playersInFight: [],
     name: "Древний Ужас", icon: "👁️", atk: 500, def: 20
 };
@@ -437,7 +441,8 @@ io.on('connection', (socket) => {
             
             // ⚡ ЗАЩИТА: Восстанавливаем HP босса, если он активен, но hp = 0
             if (worldBoss.active && worldBoss.hp <= 0) {
-                worldBoss.hp = worldBoss.maxHp || 500000;
+                worldBoss.hp = 500000;
+                worldBoss.maxHp = 500000;
             }
             socket.emit('world_boss_status', worldBoss);
         } catch (e) { safeEmit(socket, 'player_state', null); }
@@ -448,7 +453,8 @@ io.on('connection', (socket) => {
     socket.on('get_world_boss_status', () => { 
         // ⚡ ЗАЩИТА: Восстанавливаем HP босса, если он активен, но hp = 0
         if (worldBoss.active && worldBoss.hp <= 0) {
-            worldBoss.hp = worldBoss.maxHp || 500000;
+            worldBoss.hp = 500000;
+            worldBoss.maxHp = 500000;
         }
         socket.emit('world_boss_status', worldBoss); 
     });
@@ -458,7 +464,8 @@ io.on('connection', (socket) => {
         
         // ⚡ ЗАЩИТА: Восстанавливаем HP босса, если он активен, но hp = 0
         if (worldBoss.hp <= 0) {
-            worldBoss.hp = worldBoss.maxHp || 500000;
+            worldBoss.hp = 500000;
+            worldBoss.maxHp = 500000;
         }
 
         let p = players[socket.data.charId];

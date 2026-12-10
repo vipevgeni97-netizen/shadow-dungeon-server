@@ -1,7 +1,8 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES } = require('./gameData.js');
+// ⚡ ДОБАВЛЕН TUTORIAL_STEPS В ИМПОРТ
+const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES, TUTORIAL_STEPS } = require('./gameData.js');
 const { createClient } = require('@supabase/supabase-js'); 
 
 // ⚡ НОВЫЕ ПОДКЛЮЧЕНИЯ ДЛЯ СЕРВЕРНОЙ АРХИТЕКТУРЫ
@@ -654,11 +655,6 @@ const { data, error } = await supabase
         delete activeWorkshop[charId];
         socket.emit('workshop_canceled');
     });
-
-    // АУКЦИОН — СТАРЫЕ ОБРАБОТЧИКИ ОТКЛЮЧЕНЫ (перенесены в auction.js)
-    /*
-    ... (закомментированный блок старого аукциона)
-    */
 
     // ================= ГРУППЫ И БОЙ =================
     // ================= СИСТЕМА ПРИГЛАШЕНИЙ В ГРУППУ =================
@@ -1353,6 +1349,16 @@ function checkWaveCleared(party) {
                     p.silver += q.gold || 0;
                     p.totalGold = (p.totalGold || 0) + (q.gold || 0);
                     p.xp += q.xp || 0;
+
+                    // ⚡ ИСПРАВЛЕНИЕ: ОБНОВЛЯЕМ ОБУЧЕНИЕ
+                    if (p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
+                        const step = TUTORIAL_STEPS[p.tutorial.step];
+                        if (step && step.id === 'bounty') {
+                            p.flags = p.flags || {};
+                            p.flags.bountyCompleted = true;
+                            p.tutorial.ready = true;
+                        }
+                    }
                     
                     // Удаляем квест из активных
                     const qIndex = p.quests.findIndex(x => x.id === q.id);

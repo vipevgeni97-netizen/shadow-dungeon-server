@@ -63,7 +63,7 @@ function applyFatigue(p) {
 }
 
 let worldBoss = {
-    active: false, hp: 0, maxHp: 0, endTime: 0,
+    active: false, hp: 0, maxHp: 0, endTime: 0, nextSpawnTime: 0,
     damageStats: {}, playersInFight: [],
     name: "Древний Ужас", icon: "👁️", atk: 500, def: 20
 };
@@ -154,15 +154,20 @@ setInterval(async () => {
     } catch (e) {}
 }, 5000);
 
+// ================= МИРОВОЙ БОСС =================
 function spawnWorldBoss() {
     if (worldBoss.active) return; 
 
-    worldBoss = {
-        active: true, hp: 500000, maxHp: 500000, endTime: Date.now() + 20 * 60 * 1000,
-        damageStats: {}, playersInFight: [],
-        name: "Древний Ужас", icon: "👁️", atk: 500, def: 20
-    };
+    worldBoss.active = true;
+    worldBoss.hp = 500000;
+    worldBoss.maxHp = 500000;
+    worldBoss.endTime = Date.now() + 60 * 60 * 1000; // Босс живет 1 час
+    worldBoss.nextSpawnTime = 0; // Сбрасываем таймер следующего спавна
+    worldBoss.damageStats = {};
+    worldBoss.playersInFight = [];
+    
     io.emit('world_boss_spawned', worldBoss);
+    console.log('🚨 МИРОВОЙ БОСС ПОЯВИЛСЯ!');
 
     if (worldBossAttackInterval) clearInterval(worldBossAttackInterval);
     worldBossAttackInterval = setInterval(() => {
@@ -195,11 +200,18 @@ function spawnWorldBoss() {
     setTimeout(() => {
         if (worldBoss.active) {
             worldBoss.active = false;
+            worldBoss.nextSpawnTime = Date.now() + 5 * 60 * 60 * 1000; // Следующий через 5 часов
             clearInterval(worldBossAttackInterval);
-            io.emit('world_boss_failed');
+            io.emit('world_boss_failed', { nextSpawnTime: worldBoss.nextSpawnTime });
+            console.log('👁️ Мировой Босс ушел. Ждем следующего.');
+            
+            // Планируем следующий спавн
+            setTimeout(spawnWorldBoss, 5 * 60 * 60 * 1000);
         }
-    }, 20 * 60 * 1000);
+    }, 60 * 60 * 1000);
 }
+
+// ⚡ Запускаем первый спавн через 10 секунд после старта сервера
 setTimeout(spawnWorldBoss, 10000);
 
 function generateFinalLoot(party) {
@@ -338,7 +350,6 @@ io.on('connection', (socket) => {
     
     socket.on('get_chat_history', async (channel) => {
         if (channel.startsWith('party_')) {
-            // ⚡ ОТДАЕМ ИСТОРИЮ ИЗ ПАМЯТИ ГРУППЫ
             const partyId = channel.replace('party_', '');
             const party = parties[partyId];
             return socket.emit('chat_history', { channel, messages: party ? (party.chatHistory || []) : [] });
@@ -401,7 +412,6 @@ io.on('connection', (socket) => {
             const partyId = channel.replace('party_', '');
             const party = parties[partyId];
             if (party) {
-                // ⚡ СОХРАНЯЕМ В ИСТОРИЮ ГРУППЫ
                 if (!party.chatHistory) party.chatHistory = [];
                 party.chatHistory.push(msg);
                 if (party.chatHistory.length > 50) party.chatHistory.shift();
@@ -490,6 +500,7 @@ io.on('connection', (socket) => {
 
         if (worldBoss.hp === 0) {
             worldBoss.active = false;
+            worldBoss.nextSpawnTime = Date.now() + 5 * 60 * 60 * 1000;
             clearInterval(worldBossAttackInterval);
             worldBoss.playersInFight.forEach(pid => {
                 if (players[pid]) {
@@ -500,7 +511,56 @@ io.on('connection', (socket) => {
                     if (s) { safeEmit(s, 'world_boss_defeated', { loot }); safeEmit(s, 'player_state', publicState(players[pid])); }
                 }
             });
-            io.emit('world_boss_failed'); 
+            io.emit('world_boss_failed', { nextSpawnTime: worldBoss.nextSpawnTime }); 
+            setTimeout(spawnWorldBoss, 5 * 60 * 60 * 1000);
+        }
+    });
+
+    // ⚡ НОВЫЙ ОБРАБОТЧИК: УМЕНИЯ ПО МИРОВОМУ БОССУ
+    socket.on('world_boss_skill_hit', (data) => {
+        if (!worldBoss.active) return;
+        const charId = socket.data.charId;
+        if (!worldBoss.playersInFight.includes(charId)) return;
+
+        const p = players[charId];
+        if (!p || p.hp <= 0) return;
+
+        const st = calcStats(p);
+        const sk = CLASSES[p.cls].skills.find(s => s.id === data.skillId);
+        if (!sk) return;
+
+        const lv = p.skillLv[sk.id] || 1;
+        const mult = (sk.mult || 1) * (1 + 0.15 * (lv - 1));
+        
+        let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - worldBoss.def * 0.5));
+        if (data.isCrit) dmg = Math.floor(dmg * 1.7);
+
+        worldBoss.hp = Math.max(0, worldBoss.hp - dmg);
+        if (!worldBoss.damageStats[charId]) worldBoss.damageStats[charId] = 0;
+        worldBoss.damageStats[charId] += dmg;
+
+        const participants = worldBoss.playersInFight.map(id => {
+            const pl = players[id];
+            return { id, name: pl ? pl.name : 'Неизвестный', hp: pl ? pl.hp : 0, maxHp: pl ? calcStats(pl).hpMax : 100, dead: pl ? pl.hp <= 0 : true };
+        });
+
+        io.emit('world_boss_damage', { charId, name: p.name, dmg, isCrit: data.isCrit, newHp: worldBoss.hp, participants, skillName: data.skillName });
+
+        if (worldBoss.hp === 0) {
+            worldBoss.active = false;
+            worldBoss.nextSpawnTime = Date.now() + 5 * 60 * 60 * 1000;
+            clearInterval(worldBossAttackInterval);
+            worldBoss.playersInFight.forEach(pid => {
+                if (players[pid]) {
+                    const loot = [genItem(3, 'unique'), genItem(3, 'rare')];
+                    if (!players[pid].inv) players[pid].inv = [];
+                    loot.forEach(it => players[pid].inv.push(it));
+                    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === pid);
+                    if (s) { safeEmit(s, 'world_boss_defeated', { loot }); safeEmit(s, 'player_state', publicState(players[pid])); }
+                }
+            });
+            io.emit('world_boss_failed', { nextSpawnTime: worldBoss.nextSpawnTime }); 
+            setTimeout(spawnWorldBoss, 5 * 60 * 60 * 1000);
         }
     });
 
@@ -782,7 +842,7 @@ io.on('connection', (socket) => {
             difficulty: data.difficulty || 'bronze',
             currentStage: 0, wave: 0, enemies: [], bossPhase: false, bossTurn: 0, healBoss: false,
             lootParticipants: [],
-            chatHistory: [] // ⚡ ДОБАВЛЕНО
+            chatHistory: [] 
         };
         
         socket.join(partyId);
@@ -841,7 +901,7 @@ io.on('connection', (socket) => {
                     gold: q.gold, xp: q.xp, count: 1
                 }], 
                 bossPhase: true, bossTurn: 0, healBoss: false, lootParticipants: [],
-                isBounty: true, bountyQuest: q, chatHistory: [] // ⚡ ДОБАВЛЕНО
+                isBounty: true, bountyQuest: q, chatHistory: [] 
             };
 
             const party = parties[partyId];
@@ -868,7 +928,7 @@ io.on('connection', (socket) => {
             }],
             status: 'in_progress', dungeonId: data.dungeonId, difficulty: data.difficulty || 'bronze',
             currentStage: 0, wave: 0, enemies: [], bossPhase: false, bossTurn: 0, healBoss: false, lootParticipants: [],
-            chatHistory: [] // ⚡ ДОБАВЛЕНО
+            chatHistory: [] 
         };
 
         const party = parties[partyId];

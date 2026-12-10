@@ -8,6 +8,7 @@ const { createClient } = require('@supabase/supabase-js');
 const registerIntents = require('./intents.js');
 const { publicState } = require('./playerState.js');
 const rateLimit = require('./rateLimit.js');
+const { registerAuctionIntents, startAuctionCleanup } = require('./auction.js');
 
 const app = express();
 const server = http.createServer(app);
@@ -101,6 +102,11 @@ async function loadAllDataFromDB() {
     }
 }
 loadAllDataFromDB();
+
+// ⚡ Запуск периодической очистки просроченных лотов аукциона (раз в минуту)
+startAuctionCleanup(io, {
+    players, savePlayer, supabase, auctionLots, publicState
+});
 
 // Синхронизация с БД каждые 5 секунд
 setInterval(async () => {
@@ -284,6 +290,11 @@ io.on('connection', (socket) => {
     // ⚡ РЕГИСТРАЦИЯ НОВЫХ ИНТЕНТОВ (Создание персонажа и т.д.)
     registerIntents(io, socket, {
         players, savePlayer, supabase, parties, auctionLots, worldBoss, activeCrafts, activeWorkshop, battles: {} 
+    });
+
+    // ⚡ РЕГИСТРАЦИЯ АУКЦИОНА (полностью серверный)
+    registerAuctionIntents(io, socket, {
+        players, savePlayer, supabase, auctionLots, publicState
     });
 
     socket.on('set_char_id', (charId) => { socket.data.charId = charId; });
@@ -603,7 +614,9 @@ if (isFreeForge) {
         socket.emit('workshop_canceled');
     });
 
-    // АУКЦИОН
+    // АУКЦИОН — СТАРЫЕ ОБРАБОТЧИКИ ОТКЛЮЧЕНЫ (перенесены в auction.js)
+    // Оставлены закомментированными для истории. Не удалять до полной проверки.
+    /*
     socket.on('get_auction_lots', () => {
         socket.emit('auction_data', Object.values(auctionLots));
     });
@@ -658,6 +671,7 @@ if (isFreeForge) {
         socket.emit('lot_created', lot);
         socket.emit('player_state', publicState(p));
     });
+    */
 
     // ================= ГРУППЫ И БОЙ =================
     socket.on('reconnect_player', (data) => {

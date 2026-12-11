@@ -1,3 +1,4 @@
+// server.js
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -180,7 +181,6 @@ function spawnWorldBoss() {
 function wbTick() {
     if (!worldBoss.active) { clearInterval(worldBossAttackInterval); return; }
     
-    // Восстановление маны
     worldBoss.playersInFight.forEach(id => {
         const pl = players[id];
         if (!pl || pl.hp <= 0) return;
@@ -201,7 +201,6 @@ function wbTick() {
     
     let dmg = Math.max(1, Math.round((worldBoss.atk * (0.8 + Math.random() * 0.4) - st.def * 0.5)/2));
 
-    // ⚡ Применяем защитные сеты (Свет и Огонь)
     if (target.lightShieldActive) {
         const reduced = Math.floor(dmg * (1 - (target.lightShieldBonus || 0.2)));
         const absorbed = dmg - reduced;
@@ -223,7 +222,6 @@ function wbTick() {
         participants: wbParticipants()
     });
     
-    // Синхронизируем HP клиенту
     const s = wbSocketOf(targetId);
     if (s) safeEmit(s, 'player_state', publicState(target));
 }
@@ -268,10 +266,24 @@ function wbGetFighter(socket) {
     return p;
 }
 
-function wbDealDamage(charId, p, dmg, isCrit, skillName) {
+// ⚡ УНИВЕРСАЛЬНАЯ ФУНКЦИЯ УРОНА ОТ УМЕНИЯ (БЕЗ ТРАТЫ ЗАРЯДОВ)
+function wbDealSkillDamage(charId, p, dmg, isCrit, skillName) {
+    worldBoss.hp = Math.max(0, worldBoss.hp - dmg);
+    worldBoss.damageStats[charId] = (worldBoss.damageStats[charId] || 0) + dmg;
+
+    wbEmitFighters('world_boss_damage', {
+        charId, name: p.name, dmg, isCrit: !!isCrit,
+        newHp: worldBoss.hp, maxHp: worldBoss.maxHp,
+        participants: wbParticipants(), skillName: skillName || null
+    });
+
+    if (worldBoss.hp <= 0) endWorldBoss(true);
+}
+
+// ⚡ УНИВЕРСАЛЬНАЯ ФУНКЦИЯ УРОНА ОТ ОБЫЧНОЙ АТАКИ (ТРАТИТ ЗАРЯДЫ)
+function wbDealBasicDamage(charId, p, dmg, isCrit) {
     let sendState = false;
     
-    // ⚡ Сет Тени
     if (p.shadowBuff) {
         const shadowBonus = getSetBonus(p.equip, 'Тёмный').bonus;
         if (shadowBonus > 0) {
@@ -282,7 +294,6 @@ function wbDealDamage(charId, p, dmg, isCrit, skillName) {
         sendState = true;
     }
     
-    // ⚡ Сет Крови
     const bloodBonus = getSetBonus(p.equip, 'Кровавый').bonus;
     if (bloodBonus > 0) {
         const heal = Math.floor(dmg * bloodBonus);
@@ -292,7 +303,6 @@ function wbDealDamage(charId, p, dmg, isCrit, skillName) {
         sendState = true;
     }
 
-    // ⚡ Сет Грозы
     if (p.stormChargeActive) {
         p.stormChargeActive = false;
         const shock = Math.floor(dmg * (p.stormShockBonus || 0.2));
@@ -301,7 +311,6 @@ function wbDealDamage(charId, p, dmg, isCrit, skillName) {
         sendState = true;
     }
 
-    // ⚡ Сет Льда (Голем)
     if (p.iceGolem && !p.iceGolem.dead) {
         const gDmg = Math.max(1, Math.round(p.iceGolem.atk * (0.8 + Math.random() * 0.4) - worldBoss.def * 0.3));
         worldBoss.hp = Math.max(0, worldBoss.hp - gDmg);
@@ -319,7 +328,7 @@ function wbDealDamage(charId, p, dmg, isCrit, skillName) {
     wbEmitFighters('world_boss_damage', {
         charId, name: p.name, dmg, isCrit: !!isCrit,
         newHp: worldBoss.hp, maxHp: worldBoss.maxHp,
-        participants: wbParticipants(), skillName: skillName || null
+        participants: wbParticipants(), skillName: null
     });
 
     if (worldBoss.hp <= 0) endWorldBoss(true);
@@ -582,7 +591,35 @@ io.on('connection', (socket) => {
         let dmg = Math.max(1, Math.round(atk * (0.85 + Math.random() * 0.3) - worldBoss.def * 0.5));
         const isCrit = Math.random() < st.crit;
         if (isCrit) dmg = Math.floor(dmg * 1.7);
-        wbDealDamage(charId, p, dmg, isCrit);
+        
+        // ⚡ ТРАТИМ ЗАРЯДЫ СЕТОВ ПРИ ОБЫЧНОЙ АТАКЕ
+        if (p.equip) {
+            const shadowBonus = getSetBonus(p.equip, 'Тёмный').bonus;
+            if (shadowBonus > 0 && p.shadowBuff) {
+                dmg = Math.floor(dmg * (1 + shadowBonus));
+                p.shadowBuff = false;
+                wbEmitFighters('system_msg', { text: `🌑 ${p.name} наносит усиленный удар из тени!` });
+            }
+            const bloodBonus = getSetBonus(p.equip, 'Кровавый').bonus;
+            if (bloodBonus > 0) {
+                const heal = Math.floor(dmg * bloodBonus);
+                p.hp = Math.min(calcStats(p).hpMax, p.hp + heal);
+                wbEmitFighters('system_msg', { text: `🩸 ${p.name} восстанавливает ${heal} HP!` });
+            }
+            if (p.stormChargeActive) {
+                p.stormChargeActive = false;
+                const shock = Math.floor(dmg * (p.stormShockBonus || 0.2));
+                worldBoss.hp = Math.max(0, worldBoss.hp - shock);
+                wbEmitFighters('system_msg', { text: `⚡ Электрошок наносит ${shock} урона!` });
+            }
+            if (p.iceGolem && !p.iceGolem.dead) {
+                const gDmg = Math.max(1, Math.round(p.iceGolem.atk * (0.8 + Math.random() * 0.4) - worldBoss.def * 0.3));
+                worldBoss.hp = Math.max(0, worldBoss.hp - gDmg);
+                wbEmitFighters('system_msg', { text: `🗿 Ледяной Голем наносит ${gDmg} урона!` });
+            }
+        }
+
+        wbDealBasicDamage(charId, p, dmg, isCrit);
     });
 
     socket.on('world_boss_skill_hit', (data) => {
@@ -619,11 +656,11 @@ io.on('connection', (socket) => {
                         if (s && id !== charId) safeEmit(s, 'player_state', publicState(pl));
                     }
                 });
-                socket.emit('toast', `✨ «${sk.name}» исцелило всех!`);
+                socket.emit('system_msg', { text: `✨ «${sk.name}» исцелило всех!` });
             } else {
                 const healed = Math.min(st.hpMax - p.hp, Math.floor(st.hpMax * healPct));
                 p.hp += Math.max(0, healed);
-                socket.emit('toast', `💚 Вы исцелили себя на ${Math.max(0, healed)} HP!`);
+                socket.emit('system_msg', { text: `💚 Вы исцелили себя на ${Math.max(0, healed)} HP!` });
             }
             safeEmit(socket, 'player_state', publicState(p));
             wbBroadcastParticipants();
@@ -635,7 +672,7 @@ io.on('connection', (socket) => {
             const buffValues = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
             p.buffs[sk.buff] = buffValues[lv] || 30;
             p.buffs[sk.buff + 'Time'] = Date.now() + (10 + lv * 5) * 1000;
-            socket.emit('toast', `✨ Вы применили ${sk.name}!`);
+            socket.emit('system_msg', { text: `✨ Вы применили ${sk.name}!` });
             safeEmit(socket, 'player_state', publicState(p));
             return;
         }
@@ -651,19 +688,29 @@ io.on('connection', (socket) => {
 
         // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (Босс)
         if (p.equip) {
-            if (getSetBonus(p.equip, 'Тёмный').bonus > 0) { p.shadowBuff = true; socket.emit('system_msg', { text: `🌑 Вы слились с тенью!` }); }
-            if (getSetBonus(p.equip, 'Светлый').bonus > 0) { p.lightShieldActive = true; p.lightShieldBonus = getSetBonus(p.equip, 'Светлый').bonus; socket.emit('system_msg', { text: `☀️ Вы окутаны светом!` }); }
-            if (getSetBonus(p.equip, 'Огненный').bonus > 0) { p.fireShieldActive = true; p.fireRecoilBonus = getSetBonus(p.equip, 'Огненный').bonus; socket.emit('system_msg', { text: `🔥 Вы окутаны пламенем!` }); }
-            if (getSetBonus(p.equip, 'Грозовой').bonus > 0) { p.stormChargeActive = true; p.stormShockBonus = getSetBonus(p.equip, 'Грозовой').bonus; socket.emit('system_msg', { text: `⚡ Вы зарядили электрошок!` }); }
+            if (getSetBonus(p.equip, 'Тёмный').bonus > 0) { p.shadowBuff = true; socket.emit('system_msg', { text: `🌑 ${p.name} слился с тенью!` }); }
+            if (getSetBonus(p.equip, 'Светлый').bonus > 0) { p.lightShieldActive = true; p.lightShieldBonus = getSetBonus(p.equip, 'Светлый').bonus; socket.emit('system_msg', { text: `☀️ ${p.name} окутан светом!` }); }
+            if (getSetBonus(p.equip, 'Огненный').bonus > 0) { p.fireShieldActive = true; p.fireRecoilBonus = getSetBonus(p.equip, 'Огненный').bonus; socket.emit('system_msg', { text: `🔥 ${p.name} окутан пламенем!` }); }
+            if (getSetBonus(p.equip, 'Грозовой').bonus > 0) { p.stormChargeActive = true; p.stormShockBonus = getSetBonus(p.equip, 'Грозовой').bonus; socket.emit('system_msg', { text: `⚡ ${p.name} зарядил электрошок!` }); }
             if (getSetBonus(p.equip, 'Ледяной').bonus > 0 && (!p.iceGolem || p.iceGolem.dead) && Math.random() < 0.30) {
                 const golemHp = Math.floor(st.hpMax * 0.3);
                 p.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
-                socket.emit('system_msg', { text: `❄️ Вы призвали Ледяного Голема!` });
+                socket.emit('system_msg', { text: `❄️ ${p.name} призвал Ледяного Голема!` });
+            }
+            
+            // ⚡ БЛАГОСЛОВЛЕННЫЙ СЕТ (стакается)
+            const blessedBonus = getSetBonus(p.equip, 'Благословенный').bonus;
+            if (blessedBonus > 0) {
+                if (!p.blessedStacks) p.blessedStacks = 0;
+                p.blessedStacks += 1;
+                if (!p.blessedAtkBonus) p.blessedAtkBonus = 0;
+                p.blessedAtkBonus += 0.10;
+                socket.emit('system_msg', { text: `✨ ${p.name} получает +10% к атаке (стак ${p.blessedStacks})!` });
             }
         }
 
         safeEmit(socket, 'player_state', publicState(p));
-        wbDealDamage(charId, p, totalDmg, anyCrit, sk.name);
+        wbDealSkillDamage(charId, p, totalDmg, anyCrit, sk.name);
     });
 
     socket.on('leave_world_boss', () => { wbRemoveFighter(socket.data.charId); });
@@ -755,7 +802,7 @@ io.on('connection', (socket) => {
                 if (mat === 'potion_hp') p.pot.hp -= needed;
                 else if (mat === 'potion_mp') p.pot.mp -= needed;
                 else if (['eye','wing','horn'].includes(mat)) {
-                    const targetName = mat==='eye'?'Глаз монстра':mat==='wing'?'Крыло монстра':'Рог монстра';
+                    const targetName = mat==='eye'?'Глаз монстра':mat==='wing'?'Крыло монстра':mat==='horn'?'Рог монстра':null;
                     let rem = needed;
                     for (let i = p.inv.length - 1; i >= 0; i--) {
                         if (p.inv[i].name === targetName) {
@@ -1227,6 +1274,17 @@ io.on('connection', (socket) => {
             p.iceGolem = attacker.iceGolem;
             broadcastToParty(party, 'system_msg', { text: `❄️ ${attacker.name} призвал Ледяного Голема!` });
         }
+        
+        // ⚡ БЛАГОСЛОВЛЕННЫЙ СЕТ
+        const blessedBonus = getSetBonus(p.equip, 'Благословенный').bonus;
+        if (blessedBonus > 0) {
+            if (!p.blessedStacks) p.blessedStacks = 0;
+            p.blessedStacks += 1;
+            if (!p.blessedAtkBonus) p.blessedAtkBonus = 0;
+            p.blessedAtkBonus += 0.10;
+            broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} получает +10% к атаке (стак ${p.blessedStacks})!` });
+        }
+        
         safeEmit(socket, 'player_state', publicState(p));
 
         checkBossPhase(party, enemy); checkWaveCleared(party);
@@ -1513,7 +1571,6 @@ function startRegenLoop(partyId) {
                 }
             }
         });
-        // ⚡ Обновляем полоски HP на клиенте
         broadcastToParty(party, 'party_updated', party);
     }, 10000);
 }
@@ -1598,7 +1655,6 @@ function startEnemyTurnLoop(partyId) {
             return;
         }
 
-        // ⚡ Сеты защиты в подземелье
         if (target.lightShieldActive) {
             const reducedDmg = Math.floor(finalDmg * (1 - (target.lightShieldBonus || 0.2)));
             const absorbed = finalDmg - reducedDmg; 

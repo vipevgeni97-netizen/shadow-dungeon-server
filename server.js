@@ -356,8 +356,6 @@ function wbDealDamage(charId, p, dmg, isCrit, skillName) {
 
 setTimeout(spawnWorldBoss, 10000);
 
-// ⚡ ФИКС: используем getAdjForDungeon вместо несуществующего ADJ_BY_DUNGEON
-// и корректно учитываем этапы подземелья
 function generateFinalLoot(party) {
     const d = party.dungeonData || {};
     const diffKey = party.difficulty || 'bronze';
@@ -377,7 +375,6 @@ function generateFinalLoot(party) {
 
     let stones = [];
     if (d.id === 4) {
-        // Для 4-го подземелья: 1 этап — тёмные, 2 этап — светлые (камни тоже)
         for(let i=0; i<3; i++) stones.push(stage === 0 ? 'stone_dark' : 'stone_light');
     }
     if (d.id === 5) {
@@ -390,8 +387,6 @@ function generateFinalLoot(party) {
 
     let items = [];
 
-    // ⚡ Префикс по подземелью/этапу через getAdjForDungeon
-    // Вызываем для КАЖДОГО предмета — чтобы для 1-го данжа смешивались Железные и Стальные
     const pickAdj = () => {
         const a = getAdjForDungeon(d.id || 1, stage);
         return a || 'Железный';
@@ -1066,7 +1061,6 @@ io.on('connection', (socket) => {
         }
     });
 
-    // ⚡ ФИКС: принимаем stage из data и сохраняем в currentStage
     socket.on('start_solo_dungeon', (data) => {
         socket.data.charId = data.charId;
         const p = players[data.charId];
@@ -1146,7 +1140,6 @@ io.on('connection', (socket) => {
         startRegenLoop(partyId);
     });
 
-    // ⚡ ФИКС: start_dungeon принимает либо строку (старый формат), либо объект {partyId, stage}
     socket.on('start_dungeon', (data) => {
         const partyId = typeof data === 'string' ? data : (data && data.partyId);
         const stage = (typeof data === 'object' && data && Number.isFinite(data.stage)) ? data.stage : 0;
@@ -1631,7 +1624,6 @@ function spawnWave(party) {
     broadcastToParty(party, 'wave_spawned', { wave: party.wave + 1, enemies: party.enemies, note: waveDef.note });
 }
 
-// ⚡ ФИКС: добавляем обработку этапов (stages)
 function checkWaveCleared(party) {
     if (party.status !== 'in_progress') return;
     const allDead = party.enemies.every(e => e.hp <= 0 || e.dead || e.count <= 0);
@@ -1644,12 +1636,13 @@ function checkWaveCleared(party) {
             clearInterval(party.enemyInterval);
             if (party.regenInterval) clearInterval(party.regenInterval); 
 
-            // ⚡ Промежуточный этап (не последний из stages) — выдаём ресурсы без лут-ролла и отправляем stage_completed
             if (d.stages && party.currentStage < d.stages.length - 1) {
                 let lootData = { gold: 100, xp: 50, materials: { skull: 5 }, items: [] };
                 try { lootData = generateFinalLoot(party); } catch (e) { console.log("❌ Ошибка при генерации лута этапа:", e.message); }
 
-                // Начисляем ресурсы (без предметов) всем участникам поровну
+                let earnedGold = 0;
+                let droppedItems = [];
+
                 const memCount = party.members.length || 1;
                 party.members.forEach(m => {
                     const p = players[m.id];
@@ -1659,7 +1652,8 @@ function checkWaveCleared(party) {
                         p.silver = (p.silver || 0) + goldShare;
                         p.totalGold = (p.totalGold || 0) + goldShare;
                         p.xp = (p.xp || 0) + xpShare;
-                        // Проверка уровня
+                        earnedGold += goldShare;
+
                         const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
                         while (p.xp >= XP_NEED(p.lvl)) {
                             p.xp -= XP_NEED(p.lvl);
@@ -1676,11 +1670,31 @@ function checkWaveCleared(party) {
                     }
                 });
 
+                const items = lootData.items || [];
+                items.forEach(it => {
+                    const winner = party.members[Math.floor(Math.random() * party.members.length)];
+                    if (winner) {
+                        const wp = players[winner.id];
+                        if (wp && wp.inv && wp.inv.length < wp.invMax) {
+                            wp.inv.push(it);
+                            droppedItems.push(it);
+                            const ws = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === winner.id);
+                            if (ws) {
+                                safeEmit(ws, 'toast', `🎁 Выпал предмет: ${it.name}`);
+                                safeEmit(ws, 'player_state', publicState(wp));
+                                if (supabase) supabase.from('players').upsert({ char_id: winner.id, data: wp }).then();
+                            }
+                        }
+                    }
+                });
+
                 broadcastToParty(party, 'stage_completed', {
                     stage: party.currentStage,
                     nextStage: party.currentStage + 1,
                     dungeonId: party.dungeonId,
-                    dungeonName: d.name
+                    dungeonName: d.name,
+                    earned: earnedGold,
+                    lootItems: droppedItems
                 });
 
                 delete parties[party.id];
@@ -1688,7 +1702,6 @@ function checkWaveCleared(party) {
                 return;
             }
 
-            // Финальный этап / обычное подземелье
             if (party.isBounty && party.bountyQuest) {
                 const q = party.bountyQuest;
                 const p = players[party.leaderId];
@@ -2082,7 +2095,6 @@ function broadcastToParty(party, event, data) {
             id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl, 
             cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef
         }));
-        // ⚡ Сохраняем переданные currentStage/dungeonId/dungeonName
         cleanData = { 
             foes: party.enemies, 
             partyMembers: cleanMembers,

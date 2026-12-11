@@ -568,7 +568,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       const isCrit = Math.random() < calcStats(S).crit; 
       if (isCrit) dmg = Math.round(dmg * 1.7);
       
-      // ⚡ СЕТЫ В РАЗЛОМЕ
+      // ⚡ СЕТЫ В РАЗЛОМЕ (ДО НАНЕСЕНИЯ УРОНА)
       if (S.equip) {
           const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
           if (shadowBonus > 0 && S.shadowBuff) {

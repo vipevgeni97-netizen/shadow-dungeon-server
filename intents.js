@@ -568,7 +568,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       const isCrit = Math.random() < calcStats(S).crit; 
       if (isCrit) dmg = Math.round(dmg * 1.7);
       
-      // ⚡ СЕТЫ В РАЗЛОМЕ (ДО НАНЕСЕНИЯ УРОНА)
+      // ⚡ ТРАТИМ ЗАРЯД ТЕНИ И КРОВИ В ОБЫЧНОЙ АТАКЕ РАЗЛОМА
       if (S.equip) {
           const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
           if (shadowBonus > 0 && S.shadowBuff) {
@@ -755,23 +755,10 @@ module.exports = function registerIntents(io, socket, ctx) {
               socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
           }
           else {
-              // ⚡ НАНОСИМ УРОН БОССУ (с учетом сетов)
+              // ⚡ НАНОСИМ УРОН БОССУ (без траты заряда сетов)
               let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - worldBoss.def * 0.5));
               const isCrit = Math.random() < st.crit;
               if (isCrit) dmg = Math.floor(dmg * 1.7);
-              
-              if (S.equip) {
-                  const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
-                  if (shadowBonus > 0 && S.shadowBuff) {
-                      dmg = Math.floor(dmg * (1 + shadowBonus));
-                      S.shadowBuff = false;
-                  }
-                  const bloodBonus = getSetBonus(S.equip, 'Кровавый').bonus;
-                  if (bloodBonus > 0) {
-                      const heal = Math.floor(dmg * bloodBonus);
-                      S.hp = Math.min(st.hpMax, S.hp + heal);
-                  }
-              }
 
               worldBoss.hp = Math.max(0, worldBoss.hp - dmg);
               if (!worldBoss.damageStats[myCharId]) worldBoss.damageStats[myCharId] = 0;
@@ -799,6 +786,30 @@ module.exports = function registerIntents(io, socket, ctx) {
                       }
                   });
                   io.emit('world_boss_failed'); 
+              }
+          }
+
+          // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (Босс)
+          if (S.equip) {
+              if (getSetBonus(S.equip, 'Тёмный').bonus > 0) {
+                  S.shadowBuff = true;
+                  socket.emit('toast', '🌑 Вы слились с тенью! Следующая атака усилена.');
+              }
+              if (getSetBonus(S.equip, 'Светлый').bonus > 0) {
+                  S.lightShieldActive = true;
+                  S.lightShieldBonus = getSetBonus(S.equip, 'Светлый').bonus;
+              }
+              if (getSetBonus(S.equip, 'Огненный').bonus > 0) {
+                  S.fireShieldActive = true;
+                  S.fireRecoilBonus = getSetBonus(S.equip, 'Огненный').bonus;
+              }
+              if (getSetBonus(S.equip, 'Грозовой').bonus > 0) {
+                  S.stormChargeActive = true;
+                  S.stormShockBonus = getSetBonus(S.equip, 'Грозовой').bonus;
+              }
+              if (getSetBonus(S.equip, 'Ледяной').bonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
+                  const golemHp = Math.floor(st.hpMax * 0.3);
+                  S.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
               }
           }
 
@@ -852,65 +863,60 @@ module.exports = function registerIntents(io, socket, ctx) {
               if (!target) target = activeRifts[myCharId].mobs.find(m => !m.dead);
               
               if (target) {
-                  if (sk.aoe) {
+                  const hits = sk.aoe ? 1 : (sk.hits || 1);
+                  let totalDmg = 0;
+                  let anyCrit = false;
+
+                  for (let i = 0; i < hits; i++) {
                       let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
-                      
-                      if (S.equip) {
-                          const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
-                          if (shadowBonus > 0 && S.shadowBuff) { dmg = Math.floor(dmg * (1 + shadowBonus)); S.shadowBuff = false; }
-                          const bloodBonus = getSetBonus(S.equip, 'Кровавый').bonus;
-                          if (bloodBonus > 0) { S.hp = Math.min(st.hpMax, S.hp + Math.floor(dmg * bloodBonus)); }
-                      }
+                      const crit = Math.random() < st.crit;
+                      if (crit) { dmg = Math.round(dmg * 1.7); anyCrit = true; }
+                      totalDmg += dmg;
+                  }
 
-                      target.hp = Math.max(0, target.hp - dmg);
-                      socket.emit('rift_monster_hit', { mobId: target.id, dmg, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
-                      
-                      if (target.hp <= 0) {
-                          target.dead = true;
-                          await handleRiftMobDeath(myCharId, activeRifts[myCharId], target);
-                      }
-                  } else {
-                      const hits = sk.hits || 1;
-                      let totalDmg = 0;
-                      let anyCrit = false;
-
-                      for (let i = 0; i < hits; i++) {
-                          let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
-                          const crit = Math.random() < st.crit;
-                          if (crit) { dmg = Math.round(dmg * 1.7); anyCrit = true; }
-                          totalDmg += dmg;
-                      }
-
-                      if (S.equip) {
-                          const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
-                          if (shadowBonus > 0 && S.shadowBuff) { totalDmg = Math.floor(totalDmg * (1 + shadowBonus)); S.shadowBuff = false; }
-                          const bloodBonus = getSetBonus(S.equip, 'Кровавый').bonus;
-                          if (bloodBonus > 0) { S.hp = Math.min(st.hpMax, S.hp + Math.floor(totalDmg * bloodBonus)); }
-                          
-                          // ⚡ АКТИВАЦИЯ ОСТАЛЬНЫХ СЕТОВ В РАЗЛОМЕ (ПРИ УМЕНИИ)
-                          const fireBonus = getSetBonus(S.equip, 'Огненный').bonus;
-                          if (fireBonus > 0) { S.fireShieldActive = true; S.fireRecoilBonus = fireBonus; socket.emit('toast', '🔥 Вы окутаны пламенем!'); }
-                          const stormBonus = getSetBonus(S.equip, 'Грозовой').bonus;
-                          if (stormBonus > 0) { S.stormChargeActive = true; S.stormShockBonus = stormBonus; socket.emit('toast', '⚡ Вы зарядили электрошок!'); }
-                          const lightBonus = getSetBonus(S.equip, 'Светлый').bonus;
-                          if (lightBonus > 0) { S.lightShieldActive = true; S.lightShieldBonus = lightBonus; socket.emit('toast', '☀️ Щит света активен!'); }
-                          const golemBonus = getSetBonus(S.equip, 'Ледяной').bonus;
-                          if (golemBonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
-                              const golemHp = Math.floor(st.hpMax * 0.3);
-                              S.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
-                              socket.emit('toast', '❄️ Ледяной Голем призван!');
+                  // ⚡ НЕ ТРАТИМ ЗАРЯД СЕТОВ ПРИ УМЕНИИ, просто наносим урон
+                  
+                  if (sk.aoe) {
+                      activeRifts[myCharId].mobs.forEach(m => {
+                          if (!m.dead) {
+                              m.hp = Math.max(0, m.hp - totalDmg);
+                              socket.emit('rift_monster_hit', { mobId: m.id, dmg: totalDmg, isCrit: anyCrit, mobName: m.name, mobHp: m.hp, maxHp: m.hpMax, attacker: S.name, skillName: sk.name });
+                              if (m.hp <= 0) { m.dead = true; handleRiftMobDeath(myCharId, activeRifts[myCharId], m); }
                           }
-                      }
-
+                      });
+                  } else {
                       target.hp = Math.max(0, target.hp - totalDmg);
                       socket.emit('rift_monster_hit', { mobId: target.id, dmg: totalDmg, isCrit: anyCrit, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
-                      
                       if (target.hp <= 0) { 
                           target.dead = true; 
                           await handleRiftMobDeath(myCharId, activeRifts[myCharId], target); 
                       }
                   }
                   socket.emit('toast', `✨ ${sk.name} наносит урон!`);
+              }
+          }
+
+          // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (Разлом)
+          if (S.equip) {
+              if (getSetBonus(S.equip, 'Тёмный').bonus > 0) {
+                  S.shadowBuff = true;
+                  socket.emit('toast', '🌑 Вы слились с тенью! Следующая атака усилена.');
+              }
+              if (getSetBonus(S.equip, 'Светлый').bonus > 0) {
+                  S.lightShieldActive = true;
+                  S.lightShieldBonus = getSetBonus(S.equip, 'Светлый').bonus;
+              }
+              if (getSetBonus(S.equip, 'Огненный').bonus > 0) {
+                  S.fireShieldActive = true;
+                  S.fireRecoilBonus = getSetBonus(S.equip, 'Огненный').bonus;
+              }
+              if (getSetBonus(S.equip, 'Грозовой').bonus > 0) {
+                  S.stormChargeActive = true;
+                  S.stormShockBonus = getSetBonus(S.equip, 'Грозовой').bonus;
+              }
+              if (getSetBonus(S.equip, 'Ледяной').bonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
+                  const golemHp = Math.floor(st.hpMax * 0.3);
+                  S.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
               }
           }
 

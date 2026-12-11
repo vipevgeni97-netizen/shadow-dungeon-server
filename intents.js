@@ -1022,6 +1022,59 @@ module.exports = function registerIntents(io, socket, ctx) {
       await savePlayer(S);
       socket.emit('toast', `🧪 Куплено зелье ${data.type.toUpperCase()}!`);
   });
+  // ================= ПОКУПКА КАМНЯ ТЕЛЕПОРТАЦИИ =================
+socket.on('intent:buy_tp_stone', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
+
+    const PRICE = 10;
+    if (S.silver < PRICE) return socket.emit('toast', '❌ Не хватает серебра!');
+    
+    const hasStone = (S.inv || []).some(x => x.name === 'Камень телепортации') || S.hasTpStone;
+    if (hasStone) return socket.emit('toast', '❌ У вас уже есть Камень телепортации!');
+
+    S.silver -= PRICE;
+    
+    if (!S.inv) S.inv = [];
+    S.inv.push({
+        id: Date.now() + Math.random(),
+        name: 'Камень телепортации',
+        icon: '💎',
+        img: 'tp_stone.png',
+        rar: 'rare',
+        slot: 'misc',
+        price: 50,
+        count: 1
+    });
+    
+    await savePlayer(S);
+    socket.emit('toast', '💎 Камень телепортации куплен!');
+});
+
+socket.on('intent:get_free_tp_stone', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
+
+    const hasStone = (S.inv || []).some(x => x.name === 'Камень телепортации') || S.hasTpStone;
+    if (hasStone) return socket.emit('toast', '❌ У вас уже есть Камень телепортации!');
+
+    if (!S.inv) S.inv = [];
+    S.inv.push({
+        id: Date.now() + Math.random(),
+        name: 'Камень телепортации',
+        icon: '💎',
+        img: 'tp_stone.png',
+        rar: 'rare',
+        slot: 'misc',
+        price: 50,
+        count: 1
+    });
+    
+    await savePlayer(S);
+    socket.emit('toast', '💎 Бесплатный Камень телепортации получен!');
+});
 
   socket.on('intent:craft_speedup', async (data) => {
       const charId = socket.data.charId; 

@@ -789,30 +789,34 @@ module.exports = function registerIntents(io, socket, ctx) {
               }
           }
 
-          // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (Босс)
-          if (S.equip) {
-              if (getSetBonus(S.equip, 'Тёмный').bonus > 0) {
-                  S.shadowBuff = true;
-                  socket.emit('toast', '🌑 Вы слились с тенью! Следующая атака усилена.');
-              }
-              if (getSetBonus(S.equip, 'Светлый').bonus > 0) {
-                  S.lightShieldActive = true;
-                  S.lightShieldBonus = getSetBonus(S.equip, 'Светлый').bonus;
-              }
-              if (getSetBonus(S.equip, 'Огненный').bonus > 0) {
-                  S.fireShieldActive = true;
-                  S.fireRecoilBonus = getSetBonus(S.equip, 'Огненный').bonus;
-              }
-              if (getSetBonus(S.equip, 'Грозовой').bonus > 0) {
-                  S.stormChargeActive = true;
-                  S.stormShockBonus = getSetBonus(S.equip, 'Грозовой').bonus;
-              }
-              if (getSetBonus(S.equip, 'Ледяной').bonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
-                  const golemHp = Math.floor(st.hpMax * 0.3);
-                  S.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
-              }
-          }
-
+      // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (Босс)
+if (S.equip) {
+    if (getSetBonus(S.equip, 'Тёмный').bonus > 0) {
+        S.shadowBuff = true;
+        socket.emit('toast', '🌑 Вы слились с тенью! Следующая атака усилена.');
+        io.emit('system_msg', { text: `🌑 ${S.name} слился с тенью!` }); // Добавили лог
+    }
+    if (getSetBonus(S.equip, 'Светлый').bonus > 0) {
+        S.lightShieldActive = true;
+        S.lightShieldBonus = getSetBonus(S.equip, 'Светлый').bonus;
+        io.emit('system_msg', { text: `☀️ ${S.name} окутан светом!` });
+    }
+    if (getSetBonus(S.equip, 'Огненный').bonus > 0) {
+        S.fireShieldActive = true;
+        S.fireRecoilBonus = getSetBonus(S.equip, 'Огненный').bonus;
+        io.emit('system_msg', { text: `🔥 ${S.name} окутан пламенем!` });
+    }
+    if (getSetBonus(S.equip, 'Грозовой').bonus > 0) {
+        S.stormChargeActive = true;
+        S.stormShockBonus = getSetBonus(S.equip, 'Грозовой').bonus;
+        io.emit('system_msg', { text: `⚡ ${S.name} зарядил электрошок!` });
+    }
+    if (getSetBonus(S.equip, 'Ледяной').bonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
+        const golemHp = Math.floor(st.hpMax * 0.3);
+        S.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
+        io.emit('system_msg', { text: `❄️ ${S.name} призвал Ледяного Голема!` });
+    }
+}
           await savePlayer(S);
           return;
       }
@@ -896,29 +900,34 @@ module.exports = function registerIntents(io, socket, ctx) {
               }
           }
 
-          // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (Разлом)
-          if (S.equip) {
-              if (getSetBonus(S.equip, 'Тёмный').bonus > 0) {
-                  S.shadowBuff = true;
-                  socket.emit('toast', '🌑 Вы слились с тенью! Следующая атака усилена.');
-              }
-              if (getSetBonus(S.equip, 'Светлый').bonus > 0) {
-                  S.lightShieldActive = true;
-                  S.lightShieldBonus = getSetBonus(S.equip, 'Светлый').bonus;
-              }
-              if (getSetBonus(S.equip, 'Огненный').bonus > 0) {
-                  S.fireShieldActive = true;
-                  S.fireRecoilBonus = getSetBonus(S.equip, 'Огненный').bonus;
-              }
-              if (getSetBonus(S.equip, 'Грозовой').bonus > 0) {
-                  S.stormChargeActive = true;
-                  S.stormShockBonus = getSetBonus(S.equip, 'Грозовой').bonus;
-              }
-              if (getSetBonus(S.equip, 'Ледяной').bonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
-                  const golemHp = Math.floor(st.hpMax * 0.3);
-                  S.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
-              }
-          }
+       // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (Разлом)
+if (S.equip) {
+    if (getSetBonus(S.equip, 'Тёмный').bonus > 0) {
+        S.shadowBuff = true;
+        socket.emit('toast', '🌑 Вы слились с тенью! Следующая атака усилена.');
+        socket.emit('system_msg', { text: `🌑 ${S.name} слился с тенью!` });
+    }
+    if (getSetBonus(S.equip, 'Светлый').bonus > 0) {
+        S.lightShieldActive = true;
+        S.lightShieldBonus = getSetBonus(S.equip, 'Светлый').bonus;
+        socket.emit('system_msg', { text: `☀️ ${S.name} окутан светом!` });
+    }
+    if (getSetBonus(S.equip, 'Огненный').bonus > 0) {
+        S.fireShieldActive = true;
+        S.fireRecoilBonus = getSetBonus(S.equip, 'Огненный').bonus;
+        socket.emit('system_msg', { text: `🔥 ${S.name} окутан пламенем!` });
+    }
+    if (getSetBonus(S.equip, 'Грозовой').bonus > 0) {
+        S.stormChargeActive = true;
+        S.stormShockBonus = getSetBonus(S.equip, 'Грозовой').bonus;
+        socket.emit('system_msg', { text: `⚡ ${S.name} зарядил электрошок!` });
+    }
+    if (getSetBonus(S.equip, 'Ледяной').bonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
+        const golemHp = Math.floor(st.hpMax * 0.3);
+        S.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
+        socket.emit('system_msg', { text: `❄️ ${S.name} призвал Ледяного Голема!` });
+    }
+} 
 
           await savePlayer(S);
           return;

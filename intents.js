@@ -1446,4 +1446,113 @@ socket.on('intent:get_free_tp_stone', async () => {
     socket.emit('left_success'); 
   });
 
+// ================= АРЕНА (PvP) =================
+const activeArenas = {};
+
+socket.on('intent:arena_start', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
+    if (activeArenas[charId]) return socket.emit('toast', 'Вы уже в бою на арене!');
+
+    // Генерация противника на сервере (бот)
+    const lvl = Math.max(1, S.lvl + Math.floor(Math.random() * 3) - 1);
+    const hpMax = 500 + lvl * 120;
+    const atk = 40 + lvl * 15;
+    const def = 10 + lvl * 8;
+    
+    const botNames = ['Громила99', 'ПаладинОлег', 'Тень_Ночи', 'МистерСлайм', 'КраснаяФурия'];
+    const botName = botNames[Math.floor(Math.random() * botNames.length)];
+
+    const opp = {
+        id: 'bot_' + Date.now(),
+        name: botName,
+        icon: '🤺',
+        lvl: lvl,
+        hpMax: hpMax,
+        hp: hpMax,
+        atk: atk,
+        def: def,
+        crit: 0.15,
+        dead: false,
+        pvp: true
+    };
+
+    activeArenas[charId] = { bot: opp, over: false };
+    
+    // Отправляем состояние боя клиенту
+    socket.emit('arena_started', { 
+        battleState: { foes: [opp], partyMembers: [S] } 
+    });
+});
+
+socket.on('intent:arena_attack', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    const arena = activeArenas[charId];
+    if (!S || !arena || arena.over) return;
+
+    // Удар игрока
+    const st = calcStats(S);
+    let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - arena.bot.def * 0.5));
+    const isCrit = Math.random() < st.crit;
+    if (isCrit) dmg = Math.floor(dmg * 1.7);
+
+    arena.bot.hp = Math.max(0, arena.bot.hp - dmg);
+
+    if (arena.bot.hp <= 0) {
+        arena.over = true;
+        S.pvpWins = (S.pvpWins || 0) + 1;
+        S.rating = (S.rating || 1000) + Math.floor(Math.random() * 13) + 12; // +12..+25
+        const gold = Math.floor((30 + S.lvl * 10) / 10);
+        S.silver += gold;
+        S.totalGold = (S.totalGold || 0) + gold;
+        
+        await savePlayer(S);
+        socket.emit('arena_end', { win: true, rating: S.rating, gold: gold });
+        delete activeArenas[charId];
+        return;
+    }
+
+    // Ответный удар бота (с задержкой 1 сек)
+    setTimeout(async () => {
+        if (!activeArenas[charId] || activeArenas[charId].over) return;
+        
+        let dmgBot = Math.max(1, Math.round(arena.bot.atk * (0.85 + Math.random() * 0.3) - st.def * 0.5));
+        const critBot = Math.random() < arena.bot.crit;
+        if (critBot) dmgBot = Math.floor(dmgBot * 1.7);
+
+        S.hp = Math.max(0, S.hp - dmgBot);
+
+        if (S.hp <= 0) {
+            arena.over = true;
+            S.pvpLoses = (S.pvpLoses || 0) + 1;
+            S.rating = Math.max(0, (S.rating || 1000) - (Math.floor(Math.random() * 11) + 10)); // -10..-20
+            
+            await savePlayer(S);
+            socket.emit('arena_end', { win: false, rating: S.rating });
+            delete activeArenas[charId];
+            return;
+        }
+
+        await savePlayer(S);
+        // Отправляем обновление ХП обеих сторон
+        socket.emit('arena_turn_update', { 
+            botHp: arena.bot.hp, 
+            playerHp: S.hp,
+            dmgPlayer: dmg,
+            dmgBot: dmgBot,
+            isCritPlayer: isCrit,
+            isCritBot: critBot
+        });
+    }, 1000);
+});
+
+socket.on('intent:arena_leave', () => {
+    const charId = socket.data.charId;
+    if (activeArenas[charId]) {
+        delete activeArenas[charId];
+        socket.emit('arena_left');
+    }
+});
 }; // Закрывающая скобка

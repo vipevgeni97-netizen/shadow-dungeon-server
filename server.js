@@ -1068,7 +1068,7 @@ io.on('connection', (socket) => {
 
         const st = calcStats(p);
         const partyId = 'P_' + Date.now() + '_' + Math.floor(Math.random()*1000);
-        const startStage = Number.isFinite(data.stage) ? data.stage : 0;
+        const startStage = parseInt(data.stage, 10) || 0;
            
         if (data.isBounty && data.quest) {
             const q = data.quest;
@@ -1142,7 +1142,7 @@ io.on('connection', (socket) => {
 
     socket.on('start_dungeon', (data) => {
         const partyId = typeof data === 'string' ? data : (data && data.partyId);
-        const stage = (typeof data === 'object' && data && Number.isFinite(data.stage)) ? data.stage : 0;
+        const stage = (typeof data === 'object' && data && parseInt(data.stage, 10)) ? parseInt(data.stage, 10) : 0;
 
         const party = parties[partyId];
         if (!party || party.leaderId !== socket.data.charId || party.status === 'in_progress') return;

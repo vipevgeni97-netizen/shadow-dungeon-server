@@ -269,19 +269,25 @@ function calcStats(p) {
     let atk = b.atk + g.atk;
     let def = b.def + g.def;
     let hpMax = b.hpMax + g.hpB;
-    let mpMax = b.mpMax + g.mpB; // ⚡ Выносим ману в отдельную переменную
+    let mpMax = b.mpMax + g.mpB;
     
     if (p.buffs) {
         const now = Date.now();
         if ((p.buffs.atkTime || 0) > now) atk += (p.buffs.atk || 0);
         if ((p.buffs.defTime || 0) > now) def += (p.buffs.def || 0);
         if ((p.buffs.hpTime || 0) > now) hpMax += (p.buffs.hp || 0);
-        if ((p.buffs.mpTime || 0) > now) mpMax += (p.buffs.mp || 0); // ⚡ ДОБАВЛЕНА ЭТА СТРОКА
+        if ((p.buffs.mpTime || 0) > now) mpMax += (p.buffs.mp || 0);
+        
+        // ⚡ БАФФ МЕНЕДЖЕРА (Работает ТОЛЬКО по времени сервера)
+        if ((p.buffs.managerTime || 0) > now) {
+            atk = Math.floor(atk * 1.2);
+            def = Math.floor(def * 1.2);
+            hpMax = Math.floor(hpMax * 1.2);
+            mpMax = Math.floor(mpMax * 1.2);
+        }
     }
-    
     return { hpMax: hpMax, mpMax: mpMax, atk: atk, def: def, crit: Math.min(1, b.crit + g.crit) };
 }
-
 function getSetBonus(equip, adjName) {
     if (!equip) return { count: 0, bonus: 0 };
     let count = 0;

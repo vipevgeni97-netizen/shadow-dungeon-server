@@ -1331,27 +1331,7 @@ io.on('connection', (socket) => {
 
         broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, maxHp: enemy.maxHp, isDead: !!enemy.dead, attackerName: attacker.name, dmg, isCrit, newCount: enemy.count || 1 });
         
-        // ⚡ АКТИВАЦИЯ ОСТАЛЬНЫХ СЕТОВ ПРИ ОБЫЧНОЙ АТАКЕ В ПОДЗЕМЕЛЬЕ
-        if (p.equip) {
-            const shadowBonus = getSetBonus(p.equip, 'Тёмный').bonus;
-            if (shadowBonus > 0) { attacker.shadowBuff = true; broadcastToParty(party, 'system_msg', { text: `🌑 ${attacker.name} слился с тенью!` }); }
-            
-            const lightBonus = getSetBonus(p.equip, 'Светлый').bonus;
-            if (lightBonus > 0) { attacker.lightShieldActive = true; attacker.lightShieldBonus = lightBonus; broadcastToParty(party, 'system_msg', { text: `☀️ ${attacker.name} окутан светом!` }); }
-            
-            const golemBonus = getSetBonus(p.equip, 'Ледяной').bonus;
-            if (golemBonus > 0 && (!attacker.iceGolem || attacker.iceGolem.dead) && Math.random() < 0.30) {
-                const golemHp = Math.floor(calcStats(p).hpMax * 0.3);
-                attacker.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(calcStats(p).atk * 0.5), dead: false };
-                broadcastToParty(party, 'system_msg', { text: `❄️ ${attacker.name} призвал Ледяного Голема!` });
-            }
-            
-            const fireBonus = getSetBonus(p.equip, 'Огненный').bonus;
-            if (fireBonus > 0) { attacker.fireShieldActive = true; attacker.fireRecoilBonus = fireBonus; broadcastToParty(party, 'system_msg', { text: `🔥 ${attacker.name} окутан пламенем!` }); }
-            
-            const stormBonus = getSetBonus(p.equip, 'Грозовой').bonus;
-            if (stormBonus > 0) { attacker.stormChargeActive = true; attacker.stormShockBonus = stormBonus; broadcastToParty(party, 'system_msg', { text: `⚡ ${attacker.name} зарядил электрошок!` }); }
-        }
+   
 
         checkBossPhase(party, enemy);
         checkWaveCleared(party);

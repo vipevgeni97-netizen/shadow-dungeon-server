@@ -342,6 +342,17 @@ function wbGetFighter(socket) {
 }
 
 function wbDealDamage(charId, p, dmg, isCrit, skillName) {
+   const shadowBonus = getSetBonus(p.equip, 'Тёмный').bonus;
+    if (shadowBonus > 0 && p.shadowBuff) {
+        dmg = Math.floor(dmg * (1 + shadowBonus));
+        p.shadowBuff = false; // Сбрасываем
+    }
+    const bloodBonus = getSetBonus(p.equip, 'Кровавый').bonus;
+    if (bloodBonus > 0) {
+        const heal = Math.floor(dmg * bloodBonus);
+        const maxHp = calcStats(p).hpMax;
+        p.hp = Math.min(maxHp, p.hp + heal);
+    }
     worldBoss.hp = Math.max(0, worldBoss.hp - dmg);
     worldBoss.damageStats[charId] = (worldBoss.damageStats[charId] || 0) + dmg;
 
@@ -2058,7 +2069,13 @@ function broadcastToParty(party, event, data) {
                 } else {
                     return {
                         id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl, 
-                        cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef
+                        cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffed,
+                shadowBuff: m.shadowBuff,
+                        lightShield: m.lightShieldActive,
+                        fireShield: m.fireShieldActive,
+                        stormCharge: m.stormChargeActive,
+                        iceGolem: m.iceGolem              
+                        
                     };
                 }
             }),

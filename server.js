@@ -1,7 +1,8 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, ADJ_BY_DUNGEON, CLASSES, TUTORIAL_STEPS } = require('./gameData.js');
+// ⚡ ДОБАВЛЕНА getAdjForDungeon В ИМПОРТ
+const { DUNGEONS, generateBossLoot, genItem, calcStats, getSetBonus, GATHERING_DATA, CRAFTING_DATA, CLASSES, TUTORIAL_STEPS, getAdjForDungeon } = require('./gameData.js');
 const { createClient } = require('@supabase/supabase-js'); 
 
 const registerIntents = require('./intents.js');
@@ -402,35 +403,37 @@ function generateFinalLoot(party) {
     stones.forEach(s => { materials[s] = (materials[s] || 0) + 1; });
 
     let items = [];
-    let adjList = ['Железный'];
-    if (ADJ_BY_DUNGEON && ADJ_BY_DUNGEON[d.id] && ADJ_BY_DUNGEON[d.id][diffKey]) {
-        adjList = ADJ_BY_DUNGEON[d.id][diffKey];
+    
+    // ⚡ ИСПОЛЬЗУЕМ getAdjForDungeon ИЗ gameData.js
+    let baseAdj = 'Железный';
+    if (typeof getAdjForDungeon === 'function') {
+        baseAdj = getAdjForDungeon(d.id, party.currentStage || 0);
     }
     
     for (let i = 0; i < 2; i++) {
         let rarity = 'common'; let rand = Math.random();
         if (diffKey === 'silver') rarity = rand < 0.60 ? 'common' : 'improved';
         else if (diffKey === 'gold') rarity = rand < 0.70 ? 'improved' : 'rare';
-        const adj = adjList[Math.floor(Math.random() * adjList.length)];
-        items.push(genItem(0, rarity, false, adj));
+        
+        items.push(genItem(0, rarity, false, baseAdj));
     }
 
     if (diffKey === 'bronze') {
         if (d.id === 8) { if (Math.random() < 0.10) items.push(genItem(0, 'improved', false, 'Благословенный')); }
-        else { items.push(genItem(0, 'improved', false, adjList[0])); } 
+        else { items.push(genItem(0, 'improved', false, baseAdj)); } 
     } 
-    else if (diffKey === 'silver') { items.push(genItem(0, 'rare', false, adjList[0])); } 
+    else if (diffKey === 'silver') { items.push(genItem(0, 'rare', false, baseAdj)); } 
     else if (diffKey === 'gold') {
-        items.push(genItem(0, 'rare', false, adjList[0]));
+        items.push(genItem(0, 'rare', false, baseAdj));
         if (d.id <= 3) { 
-            if (Math.random() < 0.80) items.push(genItem(0, 'rare', false, adjList[0])); 
-            else items.push(genItem(0, 'unique', false, adjList[0])); 
+            if (Math.random() < 0.80) items.push(genItem(0, 'rare', false, baseAdj)); 
+            else items.push(genItem(0, 'unique', false, baseAdj)); 
         }
         else if (d.id === 4) { 
-            if (Math.random() < 0.60) items.push(genItem(0, 'rare', false, adjList[0])); 
-            else items.push(genItem(0, 'improved', false, adjList[0])); 
+            if (Math.random() < 0.60) items.push(genItem(0, 'rare', false, baseAdj)); 
+            else items.push(genItem(0, 'improved', false, baseAdj)); 
         }
-        else if (d.id === 7) { items.push(genItem(0, 'rare', false, adjList[0])); }
+        else if (d.id === 7) { items.push(genItem(0, 'rare', false, baseAdj)); }
     }
     return { gold, xp, materials, items };
 }

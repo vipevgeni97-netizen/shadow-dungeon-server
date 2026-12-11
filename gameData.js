@@ -343,6 +343,46 @@ function getSetBonus(equip, adjName) {
     return { count, bonus: 0 };
 }
 
+// ⚡ Генератор префиксов по подземельям и этапам
+function getAdjForDungeon(dungeonId, stage = 0) {
+    // 1. Тёмные катакомбы (1)
+    if (dungeonId === 1) {
+        return Math.random() < 0.7 ? 'Железный' : 'Стальной';
+    }
+    // 2. Забытые шахты (2)
+    if (dungeonId === 2) {
+        return 'Серебряный';
+    }
+    // 3. Логово разбойников (3)
+    if (dungeonId === 3) {
+        return 'Рунический';
+    }
+    // 4. Расколотый храм (4)
+    if (dungeonId === 4) {
+        return stage === 0 ? 'Тёмный' : 'Светлый';
+    }
+    // 5. Огненные глубины (5)
+    if (dungeonId === 5) {
+        if (stage === 0) return 'Огненный';
+        if (stage === 1) return 'Ледяной';
+        return 'Грозовой';
+    }
+    // 6. Руины цивилизации (6)
+    if (dungeonId === 6) {
+        return 'Древний';
+    }
+    // 7. Замок вампиров (7)
+    if (dungeonId === 7) {
+        return 'Кровавый';
+    }
+    // 8. Сердце Теней (8)
+    if (dungeonId === 8) {
+        return 'Благословенный';
+    }
+    
+    return 'Железный'; // По умолчанию
+}
+
 module.exports = { 
     RACES,
     CLASSES,
@@ -354,6 +394,7 @@ module.exports = {
     QUEST_MOBS,
     QUEST_BOSSES,
     QUEST_CHAINS,
+    getAdjForDungeon, // ⚡ Экспортируем новую функцию
     GATHERING_DATA: {
         mining: [
             { id: "copper_ore", name: "Медь", lvl: 1, timeSec: 3600, min: 3, max: 10, xp: 10 },
@@ -381,6 +422,5 @@ module.exports = {
             { id: "potion_hp_big", name: "Большое зелье здоровья (750 HP)", lvl: 1, timeSec: 600, mats: { potion_hp: 2, wing: 5 } },
             { id: "potion_mp_big", name: "Большое зелье маны (50 MP)", lvl: 1, timeSec: 600, mats: { potion_mp: 2, horn: 5 } }
         ]
-    },
-    ADJ_BY_DUNGEON: {}
+    }
 };

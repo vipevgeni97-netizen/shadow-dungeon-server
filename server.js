@@ -287,7 +287,7 @@ function wbTick() {
     const target = players[targetId];
     const st = calcStats(target);
     
-    const dmg = Math.max(1, Math.round(worldBoss.atk * (0.8 + Math.random() * 0.4) - st.def * 0.5));
+    const dmg = Math.max(1, Math.round((worldBoss.atk * (0.8 + Math.random() * 0.4) - st.def * 0.5)/2));
     target.hp = Math.max(0, target.hp - dmg);
 
     wbEmitFighters('world_boss_player_hit', {

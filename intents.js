@@ -1,7 +1,7 @@
 // intents.js
 const crypto = require('crypto');
 const { createNewPlayer, publicState } = require('./playerState.js');
-const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem, GATHERING_DATA, CRAFTING_DATA, MATERIALS } = require('./gameData.js');
+const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem, GATHERING_DATA, CRAFTING_DATA, MATERIALS, getSetBonus } = require('./gameData.js');
 
 const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
 
@@ -567,17 +567,28 @@ module.exports = function registerIntents(io, socket, ctx) {
       let dmg = Math.max(1, Math.round(currentAtk * (0.85 + Math.random() * 0.3) - mob.def * 0.6));
       const isCrit = Math.random() < calcStats(S).crit; 
       if (isCrit) dmg = Math.round(dmg * 1.7);
+      
       // ⚡ ДОБАВЛЯЕМ СЕТЫ В РАЗЛОМЕ
-      const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
-      if (shadowBonus > 0 && S.shadowBuff) {
-          dmg = Math.floor(dmg * (1 + shadowBonus));
-          S.shadowBuff = false;
-          socket.emit('toast', '🌑 Удар из тени усилен!');
-      }
-      const bloodBonus = getSetBonus(S.equip, 'Кровавый').bonus;
-      if (bloodBonus > 0) {
-          const heal = Math.floor(dmg * bloodBonus);
-          S.hp = Math.min(calcStats(S).hpMax, S.hp + heal);
+      if (S.equip) {
+          const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
+          if (shadowBonus > 0 && S.shadowBuff) {
+              dmg = Math.floor(dmg * (1 + shadowBonus));
+              S.shadowBuff = false;
+              socket.emit('toast', '🌑 Удар из тени усилен!');
+          }
+          const bloodBonus = getSetBonus(S.equip, 'Кровавый').bonus;
+          if (bloodBonus > 0) {
+              const heal = Math.floor(dmg * bloodBonus);
+              S.hp = Math.min(calcStats(S).hpMax, S.hp + heal);
+              socket.emit('toast', `🩸 Кровавый сет восстановил ${heal} HP!`);
+          }
+          // Ледяной голем
+          const iceBonus = getSetBonus(S.equip, 'Ледяной').bonus;
+          if (iceBonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
+              const golemHp = Math.floor(calcStats(S).hpMax * 0.3);
+              S.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(calcStats(S).atk * 0.5), dead: false };
+              socket.emit('toast', '❄️ Ледяной сет призвал Голема!');
+          }
       }
       
       mob.hp = Math.max(0, mob.hp - dmg); 
@@ -751,10 +762,23 @@ module.exports = function registerIntents(io, socket, ctx) {
               socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
           }
           else {
-              // ⚡ НАНОСИМ УРОН БОССУ
+              // ⚡ НАНОСИМ УРОН БОССУ (с учетом сетов)
               let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - worldBoss.def * 0.5));
               const isCrit = Math.random() < st.crit;
               if (isCrit) dmg = Math.floor(dmg * 1.7);
+              
+              if (S.equip) {
+                  const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
+                  if (shadowBonus > 0 && S.shadowBuff) {
+                      dmg = Math.floor(dmg * (1 + shadowBonus));
+                      S.shadowBuff = false;
+                  }
+                  const bloodBonus = getSetBonus(S.equip, 'Кровавый').bonus;
+                  if (bloodBonus > 0) {
+                      const heal = Math.floor(dmg * bloodBonus);
+                      S.hp = Math.min(st.hpMax, S.hp + heal);
+                  }
+              }
 
               worldBoss.hp = Math.max(0, worldBoss.hp - dmg);
               if (!worldBoss.damageStats[myCharId]) worldBoss.damageStats[myCharId] = 0;
@@ -837,6 +861,14 @@ module.exports = function registerIntents(io, socket, ctx) {
               if (target) {
                   if (sk.aoe) {
                       let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
+                      
+                      if (S.equip) {
+                          const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
+                          if (shadowBonus > 0 && S.shadowBuff) { dmg = Math.floor(dmg * (1 + shadowBonus)); S.shadowBuff = false; }
+                          const bloodBonus = getSetBonus(S.equip, 'Кровавый').bonus;
+                          if (bloodBonus > 0) { S.hp = Math.min(st.hpMax, S.hp + Math.floor(dmg * bloodBonus)); }
+                      }
+
                       target.hp = Math.max(0, target.hp - dmg);
                       socket.emit('rift_monster_hit', { mobId: target.id, dmg, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
                       
@@ -854,6 +886,13 @@ module.exports = function registerIntents(io, socket, ctx) {
                           const crit = Math.random() < st.crit;
                           if (crit) { dmg = Math.round(dmg * 1.7); anyCrit = true; }
                           totalDmg += dmg;
+                      }
+
+                      if (S.equip) {
+                          const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
+                          if (shadowBonus > 0 && S.shadowBuff) { totalDmg = Math.floor(totalDmg * (1 + shadowBonus)); S.shadowBuff = false; }
+                          const bloodBonus = getSetBonus(S.equip, 'Кровавый').bonus;
+                          if (bloodBonus > 0) { S.hp = Math.min(st.hpMax, S.hp + Math.floor(totalDmg * bloodBonus)); }
                       }
 
                       target.hp = Math.max(0, target.hp - totalDmg);

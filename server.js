@@ -2069,13 +2069,12 @@ function broadcastToParty(party, event, data) {
                 } else {
                     return {
                         id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl, 
-                        cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffed,
-                shadowBuff: m.shadowBuff,
+                        cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef,
+                        shadowBuff: m.shadowBuff,
                         lightShield: m.lightShieldActive,
                         fireShield: m.fireShieldActive,
                         stormCharge: m.stormChargeActive,
-                        iceGolem: m.iceGolem              
-                        
+                        iceGolem: m.iceGolem
                     };
                 }
             }),

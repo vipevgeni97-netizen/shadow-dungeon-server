@@ -1789,6 +1789,9 @@ function checkWaveCleared(party) {
                         }
                     }
                     if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
+                        const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
+                    if (s) safeEmit(s, 'player_state', publicState(p));
+                
                 }
             });
 

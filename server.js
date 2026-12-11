@@ -743,6 +743,26 @@ io.on('connection', (socket) => {
             totalDmg += d;
         }
 
+        // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (Босс)
+        if (p.equip) {
+            if (getSetBonus(p.equip, 'Тёмный').bonus > 0) {
+                p.shadowBuff = true;
+                socket.emit('toast', '🌑 Вы слились с тенью! Следующая атака усилена.');
+            }
+            if (getSetBonus(p.equip, 'Светлый').bonus > 0) {
+                p.lightShieldActive = true;
+                p.lightShieldBonus = getSetBonus(p.equip, 'Светлый').bonus;
+            }
+            if (getSetBonus(p.equip, 'Огненный').bonus > 0) {
+                p.fireShieldActive = true;
+                p.fireRecoilBonus = getSetBonus(p.equip, 'Огненный').bonus;
+            }
+            if (getSetBonus(p.equip, 'Грозовой').bonus > 0) {
+                p.stormChargeActive = true;
+                p.stormShockBonus = getSetBonus(p.equip, 'Грозовой').bonus;
+            }
+        }
+
         safeEmit(socket, 'player_state', publicState(p));
         wbDealDamage(charId, p, totalDmg, anyCrit, sk.name);
     });

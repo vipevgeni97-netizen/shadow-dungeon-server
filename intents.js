@@ -567,6 +567,18 @@ module.exports = function registerIntents(io, socket, ctx) {
       let dmg = Math.max(1, Math.round(currentAtk * (0.85 + Math.random() * 0.3) - mob.def * 0.6));
       const isCrit = Math.random() < calcStats(S).crit; 
       if (isCrit) dmg = Math.round(dmg * 1.7);
+      // ⚡ ДОБАВЛЯЕМ СЕТЫ В РАЗЛОМЕ
+      const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
+      if (shadowBonus > 0 && S.shadowBuff) {
+          dmg = Math.floor(dmg * (1 + shadowBonus));
+          S.shadowBuff = false;
+          socket.emit('toast', '🌑 Удар из тени усилен!');
+      }
+      const bloodBonus = getSetBonus(S.equip, 'Кровавый').bonus;
+      if (bloodBonus > 0) {
+          const heal = Math.floor(dmg * bloodBonus);
+          S.hp = Math.min(calcStats(S).hpMax, S.hp + heal);
+      }
       
       mob.hp = Math.max(0, mob.hp - dmg); 
       socket.emit('rift_monster_hit', { mobId: mob.id, dmg, isCrit, mobName: mob.name, mobHp: mob.hp, maxHp: mob.hpMax, attacker: S.name });

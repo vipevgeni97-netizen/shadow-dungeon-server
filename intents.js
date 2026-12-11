@@ -568,7 +568,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       const isCrit = Math.random() < calcStats(S).crit; 
       if (isCrit) dmg = Math.round(dmg * 1.7);
       
-      // ⚡ ДОБАВЛЯЕМ СЕТЫ В РАЗЛОМЕ
+      // ⚡ СЕТЫ В РАЗЛОМЕ
       if (S.equip) {
           const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
           if (shadowBonus > 0 && S.shadowBuff) {
@@ -581,13 +581,6 @@ module.exports = function registerIntents(io, socket, ctx) {
               const heal = Math.floor(dmg * bloodBonus);
               S.hp = Math.min(calcStats(S).hpMax, S.hp + heal);
               socket.emit('toast', `🩸 Кровавый сет восстановил ${heal} HP!`);
-          }
-          // Ледяной голем
-          const iceBonus = getSetBonus(S.equip, 'Ледяной').bonus;
-          if (iceBonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
-              const golemHp = Math.floor(calcStats(S).hpMax * 0.3);
-              S.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(calcStats(S).atk * 0.5), dead: false };
-              socket.emit('toast', '❄️ Ледяной сет призвал Голема!');
           }
       }
       
@@ -893,6 +886,20 @@ module.exports = function registerIntents(io, socket, ctx) {
                           if (shadowBonus > 0 && S.shadowBuff) { totalDmg = Math.floor(totalDmg * (1 + shadowBonus)); S.shadowBuff = false; }
                           const bloodBonus = getSetBonus(S.equip, 'Кровавый').bonus;
                           if (bloodBonus > 0) { S.hp = Math.min(st.hpMax, S.hp + Math.floor(totalDmg * bloodBonus)); }
+                          
+                          // ⚡ АКТИВАЦИЯ ОСТАЛЬНЫХ СЕТОВ В РАЗЛОМЕ (ПРИ УМЕНИИ)
+                          const fireBonus = getSetBonus(S.equip, 'Огненный').bonus;
+                          if (fireBonus > 0) { S.fireShieldActive = true; S.fireRecoilBonus = fireBonus; socket.emit('toast', '🔥 Вы окутаны пламенем!'); }
+                          const stormBonus = getSetBonus(S.equip, 'Грозовой').bonus;
+                          if (stormBonus > 0) { S.stormChargeActive = true; S.stormShockBonus = stormBonus; socket.emit('toast', '⚡ Вы зарядили электрошок!'); }
+                          const lightBonus = getSetBonus(S.equip, 'Светлый').bonus;
+                          if (lightBonus > 0) { S.lightShieldActive = true; S.lightShieldBonus = lightBonus; socket.emit('toast', '☀️ Щит света активен!'); }
+                          const golemBonus = getSetBonus(S.equip, 'Ледяной').bonus;
+                          if (golemBonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
+                              const golemHp = Math.floor(st.hpMax * 0.3);
+                              S.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
+                              socket.emit('toast', '❄️ Ледяной Голем призван!');
+                          }
                       }
 
                       target.hp = Math.max(0, target.hp - totalDmg);

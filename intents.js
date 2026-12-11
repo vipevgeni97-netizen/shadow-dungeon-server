@@ -1,3 +1,4 @@
+// intents.js
 const crypto = require('crypto');
 const { createNewPlayer, publicState } = require('./playerState.js');
 const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem, GATHERING_DATA, CRAFTING_DATA, MATERIALS } = require('./gameData.js');
@@ -124,9 +125,8 @@ function safeEmit(socket, event, data) {
 }
 
 module.exports = function registerIntents(io, socket, ctx) {
-  const { players, savePlayer, supabase, parties, battles, worldBoss, applySetsToDamage } = ctx; 
+  const { players, savePlayer, supabase, parties, battles, worldBoss } = ctx; 
 
-  // ================= АВТОРИЗАЦИЯ (РЕГИСТРАЦИЯ И ВХОД) =================
   function hashPassword(password) {
       return crypto.createHash('sha256').update(password).digest('hex');
   }
@@ -165,7 +165,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
   });
 
-  // ================= СОЗДАНИЕ И СТАТЫ =================
   socket.on('intent:create_player', async (data) => {
     try {
       const charId = socket.data.charId;
@@ -236,7 +235,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('toast', '🔥 Здоровье и мана восстановлены!');
   });
 
-  // ================= ИНВЕНТАРЬ И ЭКИПИРОВКА =================
   socket.on('intent:equip_item', async (data) => {
     const charId = socket.data.charId; const S = players[charId];
     const idx = Number(data.index);
@@ -323,7 +321,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('player_deleted');
   });
 
-  // ================= УМЕНИЯ И КВЕСТЫ =================
   socket.on('intent:upgrade_skill', async (data) => {
     const charId = socket.data.charId; const S = players[charId]; if (!S) return;
     const skId = data.skillId; const classData = CLASSES[S.cls]; if (!classData) return;
@@ -371,7 +368,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('toast', `📜 Цепочка «${chain.name}» начата!`);
   });
 
-  // ================= ОБУЧЕНИЕ =================
   socket.on('intent:accept_tutorial', async () => {
     const charId = socket.data.charId; const S = players[charId]; if (!S || !S.tutorial) return;
     S.tutorial.status = 'active'; S.tutorial.step = 0; S.tutorial.ready = false;
@@ -478,11 +474,12 @@ module.exports = function registerIntents(io, socket, ctx) {
 
       rift.mobs = rift.mobs.filter(m => m.id !== deadMob.id);
 
+      // ⚡ Если все мертвы — сразу спавним нового и сбрасываем таймер
       if (rift.mobs.length === 0) {
           rift.num++;
           const newMob = genRiftMob(rift.num);
           rift.mobs.push(newMob);
-          rift.nextSpawn = Date.now() + 20000; 
+          rift.nextSpawn = Date.now() + 20000; // сбрасываем таймер на 20 сек
           socket.emit('toast', `🌀 Появился ${newMob.name}!`);
       }
 
@@ -547,6 +544,7 @@ module.exports = function registerIntents(io, socket, ctx) {
           }
       }, 5000);
 
+      // ⚡ Таймер спавна: каждые 20 секунд добавляет ЕЩЕ одного моба
       state.spawnTimer = setInterval(() => {
           if (!activeRifts[charId]) return;
           activeRifts[charId].num++;
@@ -570,16 +568,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       const isCrit = Math.random() < calcStats(S).crit; 
       if (isCrit) dmg = Math.round(dmg * 1.7);
       
-      const setResult = applySetsToDamage(S, dmg, false);
-      dmg = setResult.finalDmg;
-      
-      if (setResult.extraEffects.shadowMsg) socket.emit('toast', setResult.extraEffects.shadowMsg);
-      if (setResult.extraEffects.heal > 0) {
-          const st = calcStats(S);
-          S.hp = Math.min(st.hpMax, S.hp + setResult.extraEffects.heal);
-          socket.emit('toast', `🩸 Кровавая жажда: +${setResult.extraEffects.heal} HP!`);
-      }
-
       mob.hp = Math.max(0, mob.hp - dmg); 
       socket.emit('rift_monster_hit', { mobId: mob.id, dmg, isCrit, mobName: mob.name, mobHp: mob.hp, maxHp: mob.hpMax, attacker: S.name });
       
@@ -600,7 +588,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       }
   });
 
-  // ================= ЗЕЛЬЯ И НАСТОЙКИ =================
+  // ================= ИСПОЛЬЗОВАНИЕ ЗЕЛИЙ =================
   socket.on('intent:use_potion', async (data) => {
     const charId = socket.data.charId; 
     const S = players[charId];
@@ -709,7 +697,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       const S = players[myCharId];
       if (!S) return;
 
-      // ⚡ МИРОВОЙ БОСС
+      // ⚡ ПРОВЕРКА: МИРОВОЙ БОСС
       if (worldBoss && worldBoss.active && worldBoss.playersInFight.includes(myCharId)) {
           const sk = CLASSES[S.cls].skills.find(s => s.id === data.skillId);
           if (!sk) return;
@@ -751,18 +739,10 @@ module.exports = function registerIntents(io, socket, ctx) {
               socket.emit('toast', `✨ Массовое исцеление восстановило ${healed} HP!`);
           }
           else {
+              // ⚡ НАНОСИМ УРОН БОССУ
               let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - worldBoss.def * 0.5));
               const isCrit = Math.random() < st.crit;
               if (isCrit) dmg = Math.floor(dmg * 1.7);
-
-              const setResult = applySetsToDamage(S, dmg, true);
-              dmg = setResult.finalDmg;
-              
-              if (setResult.extraEffects.shock > 0) socket.emit('toast', `⚡ Электрошок: +${setResult.extraEffects.shock} урона!`);
-              if (setResult.extraEffects.golem) {
-                  socket.emit('toast', `❄️ Призван Ледяной Голем!`);
-                  dmg += Math.floor(st.atk * 0.5 * 0.3);
-              }
 
               worldBoss.hp = Math.max(0, worldBoss.hp - dmg);
               if (!worldBoss.damageStats[myCharId]) worldBoss.damageStats[myCharId] = 0;
@@ -797,7 +777,7 @@ module.exports = function registerIntents(io, socket, ctx) {
           return;
       }
 
-      // ⚡ РАЗЛОМ
+      // ⚡ ПРОВЕРКА: РАЗЛОМ
       if (activeRifts[myCharId]) {
           const sk = CLASSES[S.cls].skills.find(s => s.id === data.skillId);
           if (!sk) return;
@@ -845,11 +825,6 @@ module.exports = function registerIntents(io, socket, ctx) {
               if (target) {
                   if (sk.aoe) {
                       let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - target.def * 0.6));
-                      
-                      const setResult = applySetsToDamage(S, dmg, true);
-                      dmg = setResult.finalDmg;
-                      if (setResult.extraEffects.shock > 0) socket.emit('toast', `⚡ Электрошок: +${setResult.extraEffects.shock} урона!`);
-
                       target.hp = Math.max(0, target.hp - dmg);
                       socket.emit('rift_monster_hit', { mobId: target.id, dmg, mobName: target.name, mobHp: target.hp, maxHp: target.hpMax, attacker: S.name, skillName: sk.name });
                       
@@ -867,14 +842,6 @@ module.exports = function registerIntents(io, socket, ctx) {
                           const crit = Math.random() < st.crit;
                           if (crit) { dmg = Math.round(dmg * 1.7); anyCrit = true; }
                           totalDmg += dmg;
-                      }
-
-                      const setResult = applySetsToDamage(S, totalDmg, true);
-                      totalDmg = setResult.finalDmg;
-                      if (setResult.extraEffects.shock > 0) socket.emit('toast', `⚡ Электрошок: +${setResult.extraEffects.shock} урона!`);
-                      if (setResult.extraEffects.golem) {
-                          socket.emit('toast', `❄️ Призван Ледяной Голем!`);
-                          totalDmg += Math.floor(st.atk * 0.5 * 0.3);
                       }
 
                       target.hp = Math.max(0, target.hp - totalDmg);
@@ -897,7 +864,6 @@ module.exports = function registerIntents(io, socket, ctx) {
   socket.on('intent:use_skill', handleSkillUse);
   socket.on('use_skill', handleSkillUse);
 
-  // ================= КУЗНИЦА И ШКАТУЛКИ =================
   socket.on('intent:forge_item', async (data) => {
     const charId = socket.data.charId; 
     const S = players[charId];
@@ -1056,59 +1022,59 @@ module.exports = function registerIntents(io, socket, ctx) {
       await savePlayer(S);
       socket.emit('toast', `🧪 Куплено зелье ${data.type.toUpperCase()}!`);
   });
-  
-  socket.on('intent:buy_tp_stone', async () => {
-      const charId = socket.data.charId;
-      const S = players[charId];
-      if (!S) return;
+  // ================= ПОКУПКА КАМНЯ ТЕЛЕПОРТАЦИИ =================
+socket.on('intent:buy_tp_stone', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
 
-      const PRICE = 10;
-      if (S.silver < PRICE) return socket.emit('toast', '❌ Не хватает серебра!');
-      
-      const hasStone = (S.inv || []).some(x => x.name === 'Камень телепортации') || S.hasTpStone;
-      if (hasStone) return socket.emit('toast', '❌ У вас уже есть Камень телепортации!');
+    const PRICE = 10;
+    if (S.silver < PRICE) return socket.emit('toast', '❌ Не хватает серебра!');
+    
+    const hasStone = (S.inv || []).some(x => x.name === 'Камень телепортации') || S.hasTpStone;
+    if (hasStone) return socket.emit('toast', '❌ У вас уже есть Камень телепортации!');
 
-      S.silver -= PRICE;
-      
-      if (!S.inv) S.inv = [];
-      S.inv.push({
-          id: Date.now() + Math.random(),
-          name: 'Камень телепортации',
-          icon: '💎',
-          img: 'tp_stone.png',
-          rar: 'rare',
-          slot: 'misc',
-          price: 50,
-          count: 1
-      });
-      
-      await savePlayer(S);
-      socket.emit('toast', '💎 Камень телепортации куплен!');
-  });
+    S.silver -= PRICE;
+    
+    if (!S.inv) S.inv = [];
+    S.inv.push({
+        id: Date.now() + Math.random(),
+        name: 'Камень телепортации',
+        icon: '💎',
+        img: 'tp_stone.png',
+        rar: 'rare',
+        slot: 'misc',
+        price: 50,
+        count: 1
+    });
+    
+    await savePlayer(S);
+    socket.emit('toast', '💎 Камень телепортации куплен!');
+});
 
-  socket.on('intent:get_free_tp_stone', async () => {
-      const charId = socket.data.charId;
-      const S = players[charId];
-      if (!S) return;
+socket.on('intent:get_free_tp_stone', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
 
-      const hasStone = (S.inv || []).some(x => x.name === 'Камень телепортации') || S.hasTpStone;
-      if (hasStone) return socket.emit('toast', '❌ У вас уже есть Камень телепортации!');
+    const hasStone = (S.inv || []).some(x => x.name === 'Камень телепортации') || S.hasTpStone;
+    if (hasStone) return socket.emit('toast', '❌ У вас уже есть Камень телепортации!');
 
-      if (!S.inv) S.inv = [];
-      S.inv.push({
-          id: Date.now() + Math.random(),
-          name: 'Камень телепортации',
-          icon: '💎',
-          img: 'tp_stone.png',
-          rar: 'rare',
-          slot: 'misc',
-          price: 50,
-          count: 1
-      });
-      
-      await savePlayer(S);
-      socket.emit('toast', '💎 Бесплатный Камень телепортации получен!');
-  });
+    if (!S.inv) S.inv = [];
+    S.inv.push({
+        id: Date.now() + Math.random(),
+        name: 'Камень телепортации',
+        icon: '💎',
+        img: 'tp_stone.png',
+        rar: 'rare',
+        slot: 'misc',
+        price: 50,
+        count: 1
+    });
+    
+    await savePlayer(S);
+    socket.emit('toast', '💎 Бесплатный Камень телепортации получен!');
+});
 
   socket.on('intent:craft_speedup', async (data) => {
       const charId = socket.data.charId; 
@@ -1125,7 +1091,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('toast', '⚡ Крафт ускорен! Заберите предмет.');
   });
 
-  // ================= МАСТЕРСКАЯ =================
   function scheduleWorkshopTimer(charId, prof, endTime) {
       const delay = endTime - Date.now();
       if (delay <= 0) {
@@ -1278,7 +1243,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('toast', '❌ Процесс отменен.');
   });
 
-  // ================= ПОЧТА =================
   async function findPlayerByName(name) {
       let target = Object.values(players).find(p => p.name === name);
       if (!target && supabase) {
@@ -1341,7 +1305,7 @@ module.exports = function registerIntents(io, socket, ctx) {
           const item = sender.inv[idx];
           if (!item) return socket.emit('toast', '❌ Предмет не найден!');
           parcelData.item = item;
-          sender.inv.splice(idx, 1);
+          sender.inv.splice(idx, 1); // Извлекаем предмет из рюкзака
       } else if (type === 'mat') {
           if (!sender.materials[matKey] || sender.materials[matKey] < qty) return socket.emit('toast', '❌ Не хватает материалов!');
           parcelData.matKey = matKey;
@@ -1482,117 +1446,113 @@ module.exports = function registerIntents(io, socket, ctx) {
     socket.emit('left_success'); 
   });
 
-  // ================= АРЕНА (PvP) =================
-  const activeArenas = {};
+// ================= АРЕНА (PvP) =================
+const activeArenas = {};
 
-  socket.on('intent:arena_start', async () => {
-      const charId = socket.data.charId;
-      const S = players[charId];
-      if (!S) return;
-      if (activeArenas[charId]) return socket.emit('toast', 'Вы уже в бою на арене!');
+socket.on('intent:arena_start', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    if (!S) return;
+    if (activeArenas[charId]) return socket.emit('toast', 'Вы уже в бою на арене!');
 
-      const lvl = Math.max(1, S.lvl + Math.floor(Math.random() * 3) - 1);
-      const hpMax = 500 + lvl * 120;
-      const atk = 40 + lvl * 15;
-      const def = 10 + lvl * 8;
-      
-      const botNames = ['Громила99', 'ПаладинОлег', 'Тень_Ночи', 'МистерСлайм', 'КраснаяФурия'];
-      const botName = botNames[Math.floor(Math.random() * botNames.length)];
+    // Генерация противника на сервере (бот)
+    const lvl = Math.max(1, S.lvl + Math.floor(Math.random() * 3) - 1);
+    const hpMax = 500 + lvl * 120;
+    const atk = 40 + lvl * 15;
+    const def = 10 + lvl * 8;
+    
+    const botNames = ['Громила99', 'ПаладинОлег', 'Тень_Ночи', 'МистерСлайм', 'КраснаяФурия'];
+    const botName = botNames[Math.floor(Math.random() * botNames.length)];
 
-      const opp = {
-          id: 'bot_' + Date.now(),
-          name: botName,
-          icon: '🤺',
-          lvl: lvl,
-          hpMax: hpMax,
-          hp: hpMax,
-          atk: atk,
-          def: def,
-          crit: 0.15,
-          dead: false,
-          pvp: true
-      };
+    const opp = {
+        id: 'bot_' + Date.now(),
+        name: botName,
+        icon: '🤺',
+        lvl: lvl,
+        hpMax: hpMax,
+        hp: hpMax,
+        atk: atk,
+        def: def,
+        crit: 0.15,
+        dead: false,
+        pvp: true
+    };
 
-      activeArenas[charId] = { bot: opp, over: false };
-      
-      socket.emit('arena_started', { 
-          battleState: { foes: [opp], partyMembers: [S] } 
-      });
-  });
+    activeArenas[charId] = { bot: opp, over: false };
+    
+    // Отправляем состояние боя клиенту
+    socket.emit('arena_started', { 
+        battleState: { foes: [opp], partyMembers: [S] } 
+    });
+});
 
-  socket.on('intent:arena_attack', async () => {
-      const charId = socket.data.charId;
-      const S = players[charId];
-      const arena = activeArenas[charId];
-      if (!S || !arena || arena.over) return;
+socket.on('intent:arena_attack', async () => {
+    const charId = socket.data.charId;
+    const S = players[charId];
+    const arena = activeArenas[charId];
+    if (!S || !arena || arena.over) return;
 
-      const st = calcStats(S);
-      let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - arena.bot.def * 0.5));
-      const isCrit = Math.random() < st.crit;
-      if (isCrit) dmg = Math.floor(dmg * 1.7);
+    // Удар игрока
+    const st = calcStats(S);
+    let dmg = Math.max(1, Math.round(st.atk * (0.85 + Math.random() * 0.3) - arena.bot.def * 0.5));
+    const isCrit = Math.random() < st.crit;
+    if (isCrit) dmg = Math.floor(dmg * 1.7);
 
-      const setResult = applySetsToDamage(S, dmg, false);
-      dmg = setResult.finalDmg;
+    arena.bot.hp = Math.max(0, arena.bot.hp - dmg);
 
-      if (setResult.extraEffects.shadowMsg) socket.emit('toast', setResult.extraEffects.shadowMsg);
-      if (setResult.extraEffects.heal > 0) {
-          S.hp = Math.min(st.hpMax, S.hp + setResult.extraEffects.heal);
-          socket.emit('toast', `🩸 Кровавая жажда: +${setResult.extraEffects.heal} HP!`);
-      }
+    if (arena.bot.hp <= 0) {
+        arena.over = true;
+        S.pvpWins = (S.pvpWins || 0) + 1;
+        S.rating = (S.rating || 1000) + Math.floor(Math.random() * 13) + 12; // +12..+25
+        const gold = Math.floor((30 + S.lvl * 10) / 10);
+        S.silver += gold;
+        S.totalGold = (S.totalGold || 0) + gold;
+        
+        await savePlayer(S);
+        socket.emit('arena_end', { win: true, rating: S.rating, gold: gold });
+        delete activeArenas[charId];
+        return;
+    }
 
-      arena.bot.hp = Math.max(0, arena.bot.hp - dmg);
+    // Ответный удар бота (с задержкой 1 сек)
+    setTimeout(async () => {
+        if (!activeArenas[charId] || activeArenas[charId].over) return;
+        
+        let dmgBot = Math.max(1, Math.round(arena.bot.atk * (0.85 + Math.random() * 0.3) - st.def * 0.5));
+        const critBot = Math.random() < arena.bot.crit;
+        if (critBot) dmgBot = Math.floor(dmgBot * 1.7);
 
-      if (arena.bot.hp <= 0) {
-          arena.over = true;
-          S.pvpWins = (S.pvpWins || 0) + 1;
-          S.rating = (S.rating || 1000) + Math.floor(Math.random() * 13) + 12; 
-          const gold = Math.floor((30 + S.lvl * 10) / 10);
-          S.silver += gold;
-          S.totalGold = (S.totalGold || 0) + gold;
-          
-          await savePlayer(S);
-          socket.emit('arena_end', { win: true, rating: S.rating, gold: gold });
-          delete activeArenas[charId];
-          return;
-      }
+        S.hp = Math.max(0, S.hp - dmgBot);
 
-      setTimeout(async () => {
-          if (!activeArenas[charId] || activeArenas[charId].over) return;
-          
-          let dmgBot = Math.max(1, Math.round(arena.bot.atk * (0.85 + Math.random() * 0.3) - st.def * 0.5));
-          const critBot = Math.random() < arena.bot.crit;
-          if (critBot) dmgBot = Math.floor(dmgBot * 1.7);
+        if (S.hp <= 0) {
+            arena.over = true;
+            S.pvpLoses = (S.pvpLoses || 0) + 1;
+            S.rating = Math.max(0, (S.rating || 1000) - (Math.floor(Math.random() * 11) + 10)); // -10..-20
+            
+            await savePlayer(S);
+            socket.emit('arena_end', { win: false, rating: S.rating });
+            delete activeArenas[charId];
+            return;
+        }
 
-          S.hp = Math.max(0, S.hp - dmgBot);
+        await savePlayer(S);
+        // Отправляем обновление ХП обеих сторон
+        socket.emit('arena_turn_update', { 
+            botHp: arena.bot.hp, 
+            playerHp: S.hp,
+            dmgPlayer: dmg,
+            dmgBot: dmgBot,
+            isCritPlayer: isCrit,
+            isCritBot: critBot
+        });
+    }, 1000);
+});
 
-          if (S.hp <= 0) {
-              arena.over = true;
-              S.pvpLoses = (S.pvpLoses || 0) + 1;
-              S.rating = Math.max(0, (S.rating || 1000) - (Math.floor(Math.random() * 11) + 10)); 
-              
-              await savePlayer(S);
-              socket.emit('arena_end', { win: false, rating: S.rating });
-              delete activeArenas[charId];
-              return;
-          }
-
-          await savePlayer(S);
-          socket.emit('arena_turn_update', { 
-              botHp: arena.bot.hp, 
-              playerHp: S.hp,
-              dmgPlayer: dmg,
-              dmgBot: dmgBot,
-              isCritPlayer: isCrit,
-              isCritBot: critBot
-          });
-      }, 1000);
-  });
-
-  socket.on('intent:arena_leave', () => {
-      const charId = socket.data.charId;
-      if (activeArenas[charId]) {
-          delete activeArenas[charId];
-          socket.emit('arena_left');
-      }
-  });
+socket.on('intent:arena_leave', () => {
+    const charId = socket.data.charId;
+    if (activeArenas[charId]) {
+        delete activeArenas[charId];
+        socket.emit('arena_left');
+    }
+});
 }; // Закрывающая скобка

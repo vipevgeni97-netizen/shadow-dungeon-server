@@ -1145,6 +1145,38 @@ io.on('connection', (socket) => {
         if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
     });
 
+    // ⚡ НОВЫЙ ОБРАБОТЧИК ДЛЯ ПЕРЕХОДА НА СЛЕДУЮЩИЙ ЭТАП
+    socket.on('intent:continue_dungeon', () => {
+        const charId = socket.data.charId;
+        const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
+        
+        if (!party || party.status !== 'waiting_next_stage') return;
+        if (party.leaderId !== charId) return socket.emit('toast', '❌ Только лидер группы может начать следующий этап!');
+        
+        party.currentStage++;
+        party.status = 'in_progress';
+        party.wave = 0;
+        party.bossPhase = false;
+        party.enemies = [];
+        
+        party.members.forEach(m => {
+            const st = calcStats(m);
+            m.hp = st.hpMax;
+            m.mp = st.mpMax;
+            m.dead = false;
+        });
+
+        spawnWave(party);
+        broadcastToParty(party, 'dungeon_started', { 
+            battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name, wave: 1 } 
+        });
+        
+        startEnemyTurnLoop(party.id);
+        startRegenLoop(party.id);
+        
+        if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
+    });
+
     socket.on('request_battle_state', () => {
         let party = null;
         for (const pId in parties) {
@@ -1594,6 +1626,31 @@ function checkWaveCleared(party) {
         const d = party.dungeonData;
         
         if (party.bossPhase) {
+            // ⚡ ПРОВЕРКА НА МНОГОЭТАПНОСТЬ
+            if (d.stages && d.stages.length > 0 && party.currentStage < d.stages.length - 1) {
+                party.status = 'waiting_next_stage';
+                clearInterval(party.enemyInterval);
+                if (party.regenInterval) clearInterval(party.regenInterval); 
+
+                const goldReward = 50 + (party.currentStage * 30);
+                const xpReward = 100 + (party.currentStage * 50);
+                party.members.forEach(m => {
+                    const p = players[m.id];
+                    if (p) {
+                        p.silver += goldReward;
+                        p.totalGold = (p.totalGold || 0) + goldReward;
+                        p.xp += xpReward;
+                        if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
+                    }
+                });
+
+                broadcastToParty(party, 'stage_cleared', {
+                    currentStage: party.currentStage + 1,
+                    nextStageName: d.stages[party.currentStage + 1].name
+                });
+                return; 
+            }
+
             party.status = 'finished';
             clearInterval(party.enemyInterval);
             if (party.regenInterval) clearInterval(party.regenInterval); 
@@ -1937,7 +1994,7 @@ function broadcastToParty(party, event, data) {
     let cleanData = data;
 
     if (event === 'party_updated') {
-        const isWaiting = party.status === 'waiting';
+        const isWaiting = party.status === 'waiting' || party.status === 'waiting_next_stage';
         
         cleanData = {
             id: party.id, leaderId: party.leaderId, leaderName: party.leaderName,

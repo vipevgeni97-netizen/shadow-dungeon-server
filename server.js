@@ -1286,17 +1286,30 @@ io.on('connection', (socket) => {
         safeEmit(socket, 'player_state', publicState(p));
 
         if (sk.heal || sk.type === 'massheal') {
-            const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));
-            if (sk.type === 'massheal') {
-                party.members.forEach(m => { if (!m.dead) m.hp = Math.min(calcStats(m).hpMax, m.hp + healAmount); });
-                broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил всю группу!` });
-            } else {
-                attacker.hp = Math.min(st.hpMax, attacker.hp + healAmount);
-                broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил себя на ${healAmount} HP!` });
-            }
-            broadcastToParty(party, 'party_updated', party);
-            return;
+    const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));
+    if (sk.type === 'massheal') {
+        party.members.forEach(m => { if (!m.dead) m.hp = Math.min(calcStats(m).hpMax, m.hp + healAmount); });
+        broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил всю группу!` });
+    } else {
+        // ⚡ Ищем того, кого выбрал игрок
+        let targetAlly = party.members.find(m => m.id === data.targetAllyId);
+        if (!targetAlly || targetAlly.dead) targetAlly = attacker; // Если не выбран, лечим себя
+        
+        targetAlly.hp = Math.min(calcStats(targetAlly).hpMax, targetAlly.hp + healAmount);
+        
+        // Синхронизируем ХП игрока на клиенте
+        const targetP = players[targetAlly.id];
+        if (targetP) {
+            targetP.hp = targetAlly.hp;
+            const ts = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === targetAlly.id);
+            if (ts) safeEmit(ts, 'player_state', publicState(targetP));
         }
+
+        broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил ${targetAlly.name} на ${healAmount} HP!` });
+    }
+    broadcastToParty(party, 'party_updated', party);
+    return;
+}
 
         if (sk.type === 'buff') {
             if (sk.buff === 'atk') attacker.buffAtk = sk.val;

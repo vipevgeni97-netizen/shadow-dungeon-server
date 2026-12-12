@@ -179,6 +179,14 @@ function spawnWorldBoss() {
     worldBossEndTimer = setTimeout(() => endWorldBoss(false), WB_LIFETIME_MS);
 }
 
+// ⚡ Бонусный урон по боссу (эффекты сетов): снижает HP И засчитывается игроку в таблицу урона
+function wbBonusDamage(charId, amount) {
+    if (!worldBoss.active || !amount || amount <= 0) return 0;
+    worldBoss.hp = Math.max(0, worldBoss.hp - amount);
+    worldBoss.damageStats[charId] = (worldBoss.damageStats[charId] || 0) + amount;
+    return amount;
+}
+
 function wbTick() {
     if (!worldBoss.active) { clearInterval(worldBossAttackInterval); return; }
     
@@ -212,8 +220,12 @@ function wbTick() {
     if (target.fireShieldActive) {
         target.fireShieldActive = false;
         const recoil = Math.floor(dmg * (target.fireRecoilBonus || 0.2));
-        worldBoss.hp = Math.max(0, worldBoss.hp - recoil);
-        if (recoil > 0) wbEmitFighters('system_msg', { text: `🔥 Объятия пламени обжигают босса на ${recoil} урона!` });
+        if (recoil > 0) {
+            wbBonusDamage(targetId, recoil);
+            wbEmitFighters('system_msg', { text: `🔥 Объятия пламени обжигают босса на ${recoil} урона!` });
+            wbBroadcastParticipants();
+            if (worldBoss.hp <= 0) { worldBoss.lastHitCharId = targetId; endWorldBoss(true); return; }
+        }
     }
 
     target.hp = Math.max(0, target.hp - dmg);
@@ -264,6 +276,63 @@ function giveBossChest(player, tier, name, icon, img) {
     }
 }
 
+// ⚡ Загрузка игрока (из памяти или из БД, если он не в сети и не загружен)
+async function wbLoadPlayer(pid) {
+    let pl = players[pid];
+    if (!pl && supabase) {
+        try {
+            const { data } = await supabase.from('players').select('*').eq('char_id', pid).single();
+            if (data && data.data) { pl = data.data; players[pid] = pl; }
+        } catch (e) {}
+    }
+    return pl;
+}
+
+// ⚡ НАГРАДЫ ЗА МИРОВОГО БОССА
+// Выдаются ВСЕМ, кто нанёс урон, независимо от того, убит босс или ушёл по таймеру,
+// и независимо от того, остался ли игрок в бою (вышел / погиб / отключился).
+//  • Серебряная шкатулка — любой, кто ударил хоть раз
+//  • Золотая шкатулка    — топ-5 по урону (даже если босс ушёл)
+//  • Мифриловая шкатулка — последний удар (только при победе)
+async function wbGiveRewards(victory, damageStats, lastHitCharId) {
+    const sortedDamage = Object.entries(damageStats)
+        .filter(([pid, dmg]) => dmg > 0)
+        .sort((a, b) => b[1] - a[1]);
+    const top5Ids = sortedDamage.slice(0, 5).map(entry => entry[0]);
+
+    for (const [pid, dmgDealt] of sortedDamage) {
+        const pl = await wbLoadPlayer(pid);
+        if (!pl) continue;
+
+        const gotLoot = [];
+
+        giveBossChest(pl, 1, 'Серебряная шкатулка', '📦', 'chest_silver.png');
+        gotLoot.push('Серебряная шкатулка');
+
+        if (victory && pid === lastHitCharId) {
+            giveBossChest(pl, 3, 'Мифриловая шкатулка', '🎁', 'chest_mithril.png');
+            gotLoot.push('Мифриловая шкатулка');
+        }
+
+        if (top5Ids.includes(pid)) {
+            giveBossChest(pl, 2, 'Золотая шкатулка', '🏆', 'chest_gold.png');
+            gotLoot.push('Золотая шкатулка');
+        }
+
+        await savePlayer(pl); // сохраняет в БД и шлёт player_state, если игрок онлайн
+
+        const s = wbSocketOf(pid);
+        if (s) {
+            if (victory) {
+                safeEmit(s, 'world_boss_defeated', { loot: gotLoot, damage: dmgDealt });
+            } else {
+                safeEmit(s, 'world_boss_rewards', { loot: gotLoot, damage: dmgDealt, victory: false });
+                s.emit('toast', `👁️ Босс ушёл, но за ваш урон (${dmgDealt}) вы получили: ${gotLoot.join(', ')}`);
+            }
+        }
+    }
+}
+
 function endWorldBoss(victory) {
     if (!worldBoss.active) return;
     worldBoss.active = false; 
@@ -274,57 +343,20 @@ function endWorldBoss(victory) {
     
     const fighters = [...worldBoss.playersInFight];
 
+    // Снимок урона ДО любых сбросов (награды выдаются асинхронно)
+    const damageSnapshot = { ...worldBoss.damageStats };
+    const lastHit = worldBoss.lastHitCharId;
+
     if (victory) {
         console.log('🏆 Мировой Босс повержен!');
-        
-        // 1. Сортируем участников по урону (от большего к меньшему)
-        const sortedDamage = Object.entries(worldBoss.damageStats)
-            .filter(([pid, dmg]) => dmg > 0)
-            .sort((a, b) => b[1] - a[1]);
-            
-        // Определяем топ-5
-        const top5Ids = sortedDamage.slice(0, 5).map(entry => entry[0]);
-        const lastHitCharId = worldBoss.lastHitCharId;
-
-        fighters.forEach(pid => {
-            const pl = players[pid];
-            if (!pl) return;
-
-            const dmgDealt = worldBoss.damageStats[pid] || 0;
-            const gotLoot = [];
-
-            // ⚡ ПРАВИЛО 1: Ударил хоть раз — Серебряная шкатулка
-            if (dmgDealt > 0) {
-                giveBossChest(pl, 1, 'Серебряная шкатулка', '📦', 'chest_silver.png');
-                gotLoot.push('Серебряная шкатулка');
-            }
-
-            // ⚡ ПРАВИЛО 2: Нанес последний удар — Мифриловая шкатулка
-            if (pid === lastHitCharId) {
-                giveBossChest(pl, 3, 'Мифриловая шкатулка', '🎁', 'chest_mithril.png');
-                gotLoot.push('Мифриловая шкатулка');
-            }
-
-            // ⚡ ПРАВИЛО 3: Топ-5 по урону — Золотая шкатулка
-            if (top5Ids.includes(pid)) {
-                giveBossChest(pl, 2, 'Золотая шкатулка', '🏆', 'chest_gold.png');
-                gotLoot.push('Золотая шкатулка');
-            }
-
-            savePlayer(pl);
-            const s = wbSocketOf(pid);
-            if (s) {
-                safeEmit(s, 'world_boss_defeated', { 
-                    loot: gotLoot, 
-                    damage: dmgDealt 
-                });
-            }
-        });
-
-        io.emit('world_boss_status', wbPublic());
+        wbGiveRewards(true, damageSnapshot, lastHit)
+            .catch(e => console.error('❌ Ошибка выдачи наград босса:', e.message))
+            .then(() => io.emit('world_boss_status', wbPublic()));
     } else {
         console.log('👁️ Мировой Босс ушёл. Ждем следующего.');
         io.emit('world_boss_failed', { nextSpawnTime: worldBoss.nextSpawnTime });
+        wbGiveRewards(false, damageSnapshot, lastHit)
+            .catch(e => console.error('❌ Ошибка выдачи наград босса:', e.message));
     }
     
     fighters.forEach(pid => { const s = wbSocketOf(pid); if (s) s.leave(WB_ROOM); });
@@ -386,14 +418,14 @@ function wbDealBasicDamage(charId, p, dmg, isCrit) {
     if (p.stormChargeActive) {
         p.stormChargeActive = false;
         const shock = Math.floor(dmg * (p.stormShockBonus || 0.2));
-        worldBoss.hp = Math.max(0, worldBoss.hp - shock);
+        wbBonusDamage(charId, shock);
         wbEmitFighters('system_msg', { text: `⚡ Электрошок наносит ${shock} урона!` });
         sendState = true;
     }
 
     if (p.iceGolem && !p.iceGolem.dead) {
         const gDmg = Math.max(1, Math.round(p.iceGolem.atk * (0.8 + Math.random() * 0.4) - worldBoss.def * 0.3));
-        worldBoss.hp = Math.max(0, worldBoss.hp - gDmg);
+        wbBonusDamage(charId, gDmg);
         wbEmitFighters('system_msg', { text: `🗿 Ледяной Голем наносит ${gDmg} урона!` });
     }
 
@@ -837,32 +869,7 @@ io.on('connection', (socket) => {
         const isCrit = Math.random() < st.crit;
         if (isCrit) dmg = Math.floor(dmg * 1.7);
         
-        // ⚡ ТРАТИМ ЗАРЯДЫ СЕТОВ ПРИ ОБЫЧНОЙ АТАКЕ
-        if (p.equip) {
-            const shadowBonus = getSetBonus(p.equip, 'Тёмный').bonus;
-            if (shadowBonus > 0 && p.shadowBuff) {
-                dmg = Math.floor(dmg * (1 + shadowBonus));
-                p.shadowBuff = false;
-                wbEmitFighters('system_msg', { text: `🌑 ${p.name} наносит усиленный удар из тени!` });
-            }
-            const bloodBonus = getSetBonus(p.equip, 'Кровавый').bonus;
-            if (bloodBonus > 0) {
-                const heal = Math.floor(dmg * bloodBonus);
-                p.hp = Math.min(calcStats(p).hpMax, p.hp + heal);
-                wbEmitFighters('system_msg', { text: `🩸 ${p.name} восстанавливает ${heal} HP!` });
-            }
-            if (p.stormChargeActive) {
-                p.stormChargeActive = false;
-                const shock = Math.floor(dmg * (p.stormShockBonus || 0.2));
-                worldBoss.hp = Math.max(0, worldBoss.hp - shock);
-                wbEmitFighters('system_msg', { text: `⚡ Электрошок наносит ${shock} урона!` });
-            }
-            if (p.iceGolem && !p.iceGolem.dead) {
-                const gDmg = Math.max(1, Math.round(p.iceGolem.atk * (0.8 + Math.random() * 0.4) - worldBoss.def * 0.3));
-                worldBoss.hp = Math.max(0, worldBoss.hp - gDmg);
-                wbEmitFighters('system_msg', { text: `🗿 Ледяной Голем наносит ${gDmg} урона!` });
-            }
-        }
+        // Эффекты сетов (тень, кровь, гроза, голем) обрабатываются внутри wbDealBasicDamage
 
         wbDealBasicDamage(charId, p, dmg, isCrit);
     });

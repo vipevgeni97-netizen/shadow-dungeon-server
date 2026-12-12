@@ -1301,12 +1301,14 @@ io.on('connection', (socket) => {
         if (p.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
         
         p.mp -= sk.cost;
-        safeEmit(socket, 'player_state', publicState(p)); // ⚡ СРАЗУ СОХРАНЯЕМ МАНУ
-        
-        if (sk.type === 'buff') p.skillCooldowns[sk.id] = Date.now() + 80000;
-        else if (sk.cd) p.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000);
-        
+        safeEmit(socket, 'player_state', publicState(p)); // Отправляем клиенту новую ману
+
+        // ⚡ СНАЧАЛА ОБРАБАТЫВАЕМ ХИЛ, ЧТОБЫ КОД НЕ УШЕЛ В УРОН
         if (sk.heal || sk.type === 'massheal') {
+            if (sk.type === 'buff') p.skillCooldowns[sk.id] = Date.now() + 80000; 
+            else if (sk.cd) p.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000);
+            else p.skillCooldowns[sk.id] = Date.now() + 5000;
+
             const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));
             if (sk.type === 'massheal') {
                 party.members.forEach(m => { 
@@ -1318,25 +1320,21 @@ io.on('connection', (socket) => {
                 });
                 broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил всю группу!` });
             } else {
-                // ⚡ Ищем того, кого выбрал игрок
                 let targetAlly = party.members.find(m => m.id === data.targetAllyId);
                 if (!targetAlly || targetAlly.dead) targetAlly = attacker; // Если не выбран, лечим себя
                 
-                // ⚡ Приводим к числу и защищаем от null/undefined
                 const currentHp = Number(targetAlly.hp) || 0;
                 const maxHp = calcStats(targetAlly).hpMax || 100;
                 
                 targetAlly.hp = Math.min(maxHp, currentHp + healAmount);
                 targetAlly.dead = false; // Снимаем флаг смерти
                 
-                // Обновляем данные в массиве party.members
                 const allyIndex = party.members.findIndex(m => m.id === targetAlly.id);
                 if (allyIndex !== -1) {
                     party.members[allyIndex].hp = targetAlly.hp;
                     party.members[allyIndex].dead = false;
                 }
                 
-                // Синхронизируем ХП на клиенте
                 const targetP = players[targetAlly.id];
                 if (targetP) {
                     targetP.hp = targetAlly.hp;
@@ -1347,8 +1345,13 @@ io.on('connection', (socket) => {
                 broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил ${targetAlly.name} на ${healAmount} HP!` });
             }
             broadcastToParty(party, 'party_updated', party);
-            return;
+            return; // ⚡ ВАЖНО: Выходим из функции, чтобы не бить врага
         }
+
+        // ⚡ ЕСЛИ ЭТО НЕ ХИЛ, ТОГДА СТАВИМ КД И БЬЕМ
+        if (sk.type === 'buff') p.skillCooldowns[sk.id] = Date.now() + 80000;
+        else if (sk.cd) p.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000);
+        else p.skillCooldowns[sk.id] = Date.now() + 5000;
 
         if (sk.type === 'buff') {
             if (sk.buff === 'atk') attacker.buffAtk = sk.val;

@@ -1595,6 +1595,19 @@ party.members.forEach(m => {
         if (s) safeEmit(s, 'player_state', publicState(p));
     }
 });
+party.members.forEach(m => {
+                const p = players[m.id];
+                if (p && p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
+                    const step = TUTORIAL_STEPS[p.tutorial.step];
+                    if (step && step.id === 'dungeon') {
+                        p.tutorial.ready = true;
+                        // Сохраняем изменения и отправляем клиенту, чтобы плашка обновилась
+                        if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
+                        const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
+                        if (s) safeEmit(s, 'player_state', publicState(p));
+                    }
+                }
+            });
 
             broadcastToParty(party, 'dungeon_finished', { loot: lootData });
             party.lootTimer = setTimeout(() => { distributeLootServer(party); }, 30000);

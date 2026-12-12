@@ -1297,6 +1297,13 @@ io.on('connection', (socket) => {
         
         targetAlly.hp = Math.min(calcStats(targetAlly).hpMax, targetAlly.hp + healAmount);
         
+        // ⚡ ВАЖНО: Обновляем данные в массиве party.members, чтобы клиент не считал игрока мертвым
+        const allyIndex = party.members.findIndex(m => m.id === targetAlly.id);
+        if (allyIndex !== -1) {
+            party.members[allyIndex].hp = targetAlly.hp;
+            party.members[allyIndex].dead = false; // Снимаем флаг смерти
+        }
+        
         // Синхронизируем ХП игрока на клиенте
         const targetP = players[targetAlly.id];
         if (targetP) {

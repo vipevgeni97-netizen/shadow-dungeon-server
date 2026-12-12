@@ -1284,27 +1284,37 @@ io.on('connection', (socket) => {
         else if (sk.cd) p.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000);
         
         safeEmit(socket, 'player_state', publicState(p));
-
-        if (sk.heal || sk.type === 'massheal') {
+if (sk.heal || sk.type === 'massheal') {
     const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));
     if (sk.type === 'massheal') {
-        party.members.forEach(m => { if (!m.dead) m.hp = Math.min(calcStats(m).hpMax, m.hp + healAmount); });
+        party.members.forEach(m => { 
+            if (!m.dead) {
+                const newHp = Number(m.hp) + healAmount;
+                const maxHp = calcStats(m).hpMax;
+                m.hp = Math.min(maxHp, newHp);
+            }
+        });
         broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил всю группу!` });
     } else {
         // ⚡ Ищем того, кого выбрал игрок
         let targetAlly = party.members.find(m => m.id === data.targetAllyId);
         if (!targetAlly || targetAlly.dead) targetAlly = attacker; // Если не выбран, лечим себя
         
-        targetAlly.hp = Math.min(calcStats(targetAlly).hpMax, targetAlly.hp + healAmount);
+        // ⚡ Приводим к числу и защищаем от null/undefined
+        const currentHp = Number(targetAlly.hp) || 0;
+        const maxHp = calcStats(targetAlly).hpMax || 100;
         
-        // ⚡ ВАЖНО: Обновляем данные в массиве party.members, чтобы клиент не считал игрока мертвым
+        targetAlly.hp = Math.min(maxHp, currentHp + healAmount);
+        targetAlly.dead = false; // Снимаем флаг смерти
+        
+        // Обновляем данные в массиве party.members
         const allyIndex = party.members.findIndex(m => m.id === targetAlly.id);
         if (allyIndex !== -1) {
             party.members[allyIndex].hp = targetAlly.hp;
-            party.members[allyIndex].dead = false; // Снимаем флаг смерти
+            party.members[allyIndex].dead = false;
         }
         
-        // Синхронизируем ХП игрока на клиенте
+        // Синхронизируем ХП на клиенте
         const targetP = players[targetAlly.id];
         if (targetP) {
             targetP.hp = targetAlly.hp;
@@ -1317,6 +1327,7 @@ io.on('connection', (socket) => {
     broadcastToParty(party, 'party_updated', party);
     return;
 }
+       
 
         if (sk.type === 'buff') {
             if (sk.buff === 'atk') attacker.buffAtk = sk.val;

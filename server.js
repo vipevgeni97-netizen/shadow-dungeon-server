@@ -79,7 +79,7 @@ const worldBoss = {
     playersInFight: [],
     paid: {},
     name: "Древний Ужас", icon: "👁️", atk: 500, def: 20,
-    lastHitCharId: null // ⚡ Для отслеживания последнего удара
+    lastHitCharId: null
 };
 let worldBossAttackInterval = null;
 let worldBossEndTimer = null;
@@ -997,6 +997,16 @@ io.on('connection', (socket) => {
         safeEmit(socket, 'join_success', party);
         broadcastToParty(party, 'party_updated', party);
         if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
+
+        // ⚡ ПРОВЕРКА ОБУЧЕНИЯ ДЛЯ ВСТУПЛЕНИЯ
+        if (p && p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
+            const step = TUTORIAL_STEPS[p.tutorial.step];
+            if (step && step.id === 'party') {
+                p.tutorial.ready = true;
+                if (supabase) supabase.from('players').upsert({ char_id: p.charId, data: p }).then();
+                safeEmit(socket, 'player_state', publicState(p));
+            }
+        }
     });
     
     socket.on('reconnect_player', (data) => {
@@ -1078,6 +1088,17 @@ io.on('connection', (socket) => {
             broadcastToParty(party, 'party_updated', party);
             safeEmit(socket, 'join_success', party);
             if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
+
+            // ⚡ ПРОВЕРКА ОБУЧЕНИЯ ДЛЯ ВСТУПЛЕНИЯ
+            const p = players[data.charId];
+            if (p && p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
+                const step = TUTORIAL_STEPS[p.tutorial.step];
+                if (step && step.id === 'party') {
+                    p.tutorial.ready = true;
+                    if (supabase) supabase.from('players').upsert({ char_id: p.charId, data: p }).then();
+                    safeEmit(socket, 'player_state', publicState(p));
+                }
+            }
         } else {
             socket.emit('error_msg', 'Группа не найдена или уже началась.');
         }
@@ -1280,54 +1301,54 @@ io.on('connection', (socket) => {
         if (p.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
         
         p.mp -= sk.cost;
+        safeEmit(socket, 'player_state', publicState(p)); // ⚡ СРАЗУ СОХРАНЯЕМ МАНУ
+        
         if (sk.type === 'buff') p.skillCooldowns[sk.id] = Date.now() + 80000;
         else if (sk.cd) p.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000);
         
-        safeEmit(socket, 'player_state', publicState(p));
-if (sk.heal || sk.type === 'massheal') {
-    const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));
-    if (sk.type === 'massheal') {
-        party.members.forEach(m => { 
-            if (!m.dead) {
-                const newHp = Number(m.hp) + healAmount;
-                const maxHp = calcStats(m).hpMax;
-                m.hp = Math.min(maxHp, newHp);
-            }
-        });
-        broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил всю группу!` });
-    } else {
-        // ⚡ Ищем того, кого выбрал игрок
-        let targetAlly = party.members.find(m => m.id === data.targetAllyId);
-        if (!targetAlly || targetAlly.dead) targetAlly = attacker; // Если не выбран, лечим себя
-        
-        // ⚡ Приводим к числу и защищаем от null/undefined
-        const currentHp = Number(targetAlly.hp) || 0;
-        const maxHp = calcStats(targetAlly).hpMax || 100;
-        
-        targetAlly.hp = Math.min(maxHp, currentHp + healAmount);
-        targetAlly.dead = false; // Снимаем флаг смерти
-        
-        // Обновляем данные в массиве party.members
-        const allyIndex = party.members.findIndex(m => m.id === targetAlly.id);
-        if (allyIndex !== -1) {
-            party.members[allyIndex].hp = targetAlly.hp;
-            party.members[allyIndex].dead = false;
-        }
-        
-        // Синхронизируем ХП на клиенте
-        const targetP = players[targetAlly.id];
-        if (targetP) {
-            targetP.hp = targetAlly.hp;
-            const ts = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === targetAlly.id);
-            if (ts) safeEmit(ts, 'player_state', publicState(targetP));
-        }
+        if (sk.heal || sk.type === 'massheal') {
+            const healAmount = Math.floor(st.hpMax * (sk.heal || 0.3));
+            if (sk.type === 'massheal') {
+                party.members.forEach(m => { 
+                    if (!m.dead) {
+                        const newHp = Number(m.hp) + healAmount;
+                        const maxHp = calcStats(m).hpMax;
+                        m.hp = Math.min(maxHp, newHp);
+                    }
+                });
+                broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил всю группу!` });
+            } else {
+                // ⚡ Ищем того, кого выбрал игрок
+                let targetAlly = party.members.find(m => m.id === data.targetAllyId);
+                if (!targetAlly || targetAlly.dead) targetAlly = attacker; // Если не выбран, лечим себя
+                
+                // ⚡ Приводим к числу и защищаем от null/undefined
+                const currentHp = Number(targetAlly.hp) || 0;
+                const maxHp = calcStats(targetAlly).hpMax || 100;
+                
+                targetAlly.hp = Math.min(maxHp, currentHp + healAmount);
+                targetAlly.dead = false; // Снимаем флаг смерти
+                
+                // Обновляем данные в массиве party.members
+                const allyIndex = party.members.findIndex(m => m.id === targetAlly.id);
+                if (allyIndex !== -1) {
+                    party.members[allyIndex].hp = targetAlly.hp;
+                    party.members[allyIndex].dead = false;
+                }
+                
+                // Синхронизируем ХП на клиенте
+                const targetP = players[targetAlly.id];
+                if (targetP) {
+                    targetP.hp = targetAlly.hp;
+                    const ts = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === targetAlly.id);
+                    if (ts) safeEmit(ts, 'player_state', publicState(targetP));
+                }
 
-        broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил ${targetAlly.name} на ${healAmount} HP!` });
-    }
-    broadcastToParty(party, 'party_updated', party);
-    return;
-}
-       
+                broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил ${targetAlly.name} на ${healAmount} HP!` });
+            }
+            broadcastToParty(party, 'party_updated', party);
+            return;
+        }
 
         if (sk.type === 'buff') {
             if (sk.buff === 'atk') attacker.buffAtk = sk.val;

@@ -507,6 +507,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       const firstMob = genRiftMob(1);
       const state = { killed: 0, num: 1, mobs: [firstMob], nextAttack: Date.now() + 3000 + Math.random() * 4000, nextSpawn: Date.now() + 20000, lastAttackTime: 0 };
       activeRifts[charId] = state;
+      socket.data.inRift = true; // server.js по этому флагу игнорирует intent:use_skill (умения в разломе обрабатываются здесь)
       
       const sendState = () => { 
           socket.emit('rift_state', { 
@@ -523,7 +524,10 @@ module.exports = function registerIntents(io, socket, ctx) {
       
       state.timer = setInterval(async () => {
           const s = players[charId];
-          if (!s || !activeRifts[charId] || s.hp <= 0) { clearInterval(activeRifts[charId]?.timer); clearInterval(activeRifts[charId]?.spawnTimer); delete activeRifts[charId]; return; }
+          if (!s || !activeRifts[charId] || s.hp <= 0) { clearInterval(activeRifts[charId]?.timer); clearInterval(activeRifts[charId]?.spawnTimer); delete activeRifts[charId]; socket.data.inRift = false; return; }
+
+          // ⚡ Регенерация маны в разломе (иначе на умения её хватало бы только на пару раз)
+          { const stR = calcStats(s); if ((s.mp || 0) < stR.mpMax) s.mp = Math.min(stR.mpMax, (s.mp || 0) + Math.max(1, Math.ceil(stR.mpMax * 0.03))); }
           
           activeRifts[charId].mobs.forEach(mob => {
               if (!mob.dead) {
@@ -553,7 +557,7 @@ module.exports = function registerIntents(io, socket, ctx) {
           if (s.hp <= 0) {
               clearInterval(activeRifts[charId].timer); clearInterval(activeRifts[charId].spawnTimer);
               s.silver = Math.max(0, s.silver - Math.floor(s.silver * 0.05)); s.riftBest = Math.max(s.riftBest || 0, activeRifts[charId].killed);
-              delete activeRifts[charId]; socket.emit('rift_end', { success: false, killed: s.riftBest, msg: '💀 Вы погибли в разломе.' }); await savePlayer(s);
+              delete activeRifts[charId]; socket.data.inRift = false; socket.emit('rift_end', { success: false, killed: s.riftBest, msg: '💀 Вы погибли в разломе.' }); await savePlayer(s);
           } else {
               activeRifts[charId].nextAttack = Date.now() + 3000 + Math.random() * 4000; sendState(); await savePlayer(s);
           }
@@ -624,7 +628,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       if (activeRifts[charId]) {
           clearInterval(activeRifts[charId].timer); clearInterval(activeRifts[charId].spawnTimer);
           const killed = activeRifts[charId].killed; S.riftBest = Math.max(S.riftBest || 0, killed);
-          delete activeRifts[charId]; await savePlayer(S);
+          delete activeRifts[charId]; socket.data.inRift = false; await savePlayer(S);
           socket.emit('rift_end', { success: true, killed, msg: `🌌 Вы покинули разлом. Убито: ${killed}.` });
       }
   });
@@ -732,120 +736,125 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('toast', toastMsg);
   });
 
-  // ================= ИСПОЛЬЗОВАНИЕ УМЕНИЙ =================
-  const handleSkillUse = async (data) => {
-      const myCharId = data.charId || socket.data.charId;
-      const S = players[myCharId];
-      if (!S) return;
+  // ================= УМЕНИЯ В РАЗЛОМЕ =================
+  // Умения подземелья и мирового босса обрабатываются ТОЛЬКО в server.js.
+  // Здесь обрабатываются умения, только если игрок сейчас в разломе
+  // (server.js в этом случае игнорирует событие по флагу socket.data.inRift, чтобы не было двойной обработки).
+  const handleRiftSkill = async (data) => {
+      data = data || {};
+      const charId = socket.data.charId;
+      const S = players[charId];
+      const rift = activeRifts[charId];
+      if (!S || !rift || S.hp <= 0) return;
 
-      const sk = CLASSES[S.cls].skills.find(s => s.id === data.skillId);
-      if (!sk) return;
+      const classData = CLASSES[S.cls]; if (!classData) return;
+      const sk = classData.skills.find(s => s.id === data.skillId); if (!sk) return;
 
-      const lv = S.skillLv[sk.id] || 1;
-      if (lv < 1) return socket.emit('toast', 'Умение не открыто!');
-      
+      // ---------- проверки (ничего не списываем) ----------
+      if (sk.reqLvl && S.lvl < sk.reqLvl) return socket.emit('toast', `❌ Нужен ${sk.reqLvl} уровень!`);
       if (!S.skillCooldowns) S.skillCooldowns = {};
-      if (S.skillCooldowns[sk.id] > Date.now()) {
-          const left = Math.ceil((S.skillCooldowns[sk.id] - Date.now()) / 1000);
-          return socket.emit('toast', `⏳ Перезарядка: ${left}с`);
-      }
-      
-      if (S.mp < sk.cost) return socket.emit('toast', 'Не хватает маны!');
-      
-      S.mp -= sk.cost;
-      if (sk.type === 'buff') { S.skillCooldowns[sk.id] = Date.now() + 80000; } 
-      else if (sk.cd) { S.skillCooldowns[sk.id] = Date.now() + (sk.cd * 1000); }
+      if (S.skillCooldowns[sk.id] > Date.now()) return socket.emit('toast', '⏳ Перезарядка!');
+      if ((S.mp || 0) < sk.cost) return socket.emit('toast', 'Не хватает маны!');
 
+      const lv = (S.skillLv && S.skillLv[sk.id]) || 1;
       const st = calcStats(S);
       const mult = (sk.mult || 1) * (1 + 0.15 * (lv - 1));
-      const healPct = (sk.heal || 0) * (1 + 0.2 * (lv - 1));
+      const healPct = (sk.heal || 0.3) * (1 + 0.2 * (lv - 1));
 
-      if (sk.heal) {
-          let healed = Math.min(st.hpMax - S.hp, Math.floor(st.hpMax * healPct));
+      const isMassHeal = sk.type === 'massheal';
+      const isHeal = !!sk.heal || isMassHeal;
+      const isBuff = sk.type === 'buff';
+      const isAoe = sk.type === 'aoe' || sk.aoe === true;
+      const isDot = sk.type === 'dot';
+
+      const alive = rift.mobs.filter(m => !m.dead && m.hp > 0);
+      let target = null;
+      if (!isHeal && !isBuff) {
+          if (alive.length === 0) return;
+          if (!isAoe) target = alive.find(m => m.id === data.enemyId) || alive[0];
+      }
+
+      // ---------- оплата и кулдаун ----------
+      S.mp -= sk.cost;
+      if (isBuff) S.skillCooldowns[sk.id] = Date.now() + 80000;
+      else if (sk.cd) S.skillCooldowns[sk.id] = Date.now() + sk.cd * 1000;
+      else S.skillCooldowns[sk.id] = Date.now() + 5000;
+
+      const finish = async () => {
+          await savePlayer(S); // мана/хп -> БД + player_state
+          socket.emit('rift_state', { mobs: rift.mobs, killed: rift.killed, num: rift.num, nextAttack: rift.nextAttack, nextSpawn: rift.nextSpawn, playerHp: S.hp, playerMp: S.mp });
+      };
+
+      // ---------- ХИЛ (в разломе ты один — лечишь себя) ----------
+      if (isHeal) {
+          const healed = Math.max(0, Math.min(st.hpMax - S.hp, Math.floor(st.hpMax * healPct)));
           S.hp += healed;
           socket.emit('system_msg', { text: `💚 Вы исцелили себя на ${healed} HP!` });
+          return finish();
       }
-      else if (sk.type === 'buff') {
+
+      // ---------- БАФФ ----------
+      if (isBuff) {
           if (!S.buffs) S.buffs = {};
           const buffValues = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
-          S.buffs[sk.buff] = buffValues[lv] || 30;
+          S.buffs[sk.buff] = sk.val || buffValues[lv] || 30;
           S.buffs[sk.buff + 'Time'] = Date.now() + (10 + lv * 5) * 1000;
           socket.emit('system_msg', { text: `✨ Вы применили ${sk.name}!` });
+          return finish();
       }
-      else if (sk.type === 'massheal') {
-          const healed = Math.floor(st.hpMax * healPct);
-          S.hp = Math.min(st.hpMax, S.hp + healed);
-          socket.emit('system_msg', { text: `✨ Массовое исцеление восстановило ${healed} HP!` });
-      }
-      else {
-          // ⚡ НАНОСИМ УРОН БОССУ (без траты зарядов сетов)
-          let dmg = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - worldBoss.def * 0.5));
-          const isCrit = Math.random() < st.crit;
-          if (isCrit) dmg = Math.floor(dmg * 1.7);
 
-          worldBoss.hp = Math.max(0, worldBoss.hp - dmg);
-          if (!worldBoss.damageStats[myCharId]) worldBoss.damageStats[myCharId] = 0;
-          worldBoss.damageStats[myCharId] += dmg;
-
-          const participants = worldBoss.playersInFight.map(id => {
-              const pl = players[id];
-              return { id, name: pl ? pl.name : 'Неизвестный', hp: pl ? pl.hp : 0, maxHp: pl ? calcStats(pl).hpMax : 100, dead: pl ? pl.hp <= 0 : true };
-          });
-
-          io.emit('world_boss_damage', { charId: myCharId, name: S.name, dmg, isCrit, newHp: worldBoss.hp, participants, skillName: sk.name });
-
-          if (worldBoss.hp === 0) {
-              worldBoss.active = false;
-              if (worldBoss.nextSpawnTime) {
-                  setTimeout(() => { if (typeof spawnWorldBoss === 'function') spawnWorldBoss(); }, 5 * 60 * 60 * 1000);
+      // ---------- УРОН (одиночный / AOE / DOT) ----------
+      const targets = isAoe ? alive : [target];
+      const killedMobs = [];
+      for (const mob of targets) {
+          let dmg = 0, crit = false;
+          if (isDot) {
+              dmg = Math.max(1, Math.round(st.atk * mult)) * (sk.duration || 3); // в разломе проклятие наносится сразу целиком
+          } else {
+              const hits = sk.hits || 1;
+              for (let i = 0; i < hits; i++) {
+                  let d = Math.max(1, Math.round(st.atk * mult * (0.85 + Math.random() * 0.3) - mob.def * 0.6));
+                  if (Math.random() < st.crit) { d = Math.floor(d * 1.7); crit = true; }
+                  dmg += d;
               }
-              worldBoss.playersInFight.forEach(pid => {
-                  if (players[pid]) {
-                      const loot = [genItem(3, 'unique'), genItem(3, 'rare')];
-                      if (!players[pid].inv) players[pid].inv = [];
-                      loot.forEach(it => players[pid].inv.push(it));
-                      const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === pid);
-                      if (s) { safeEmit(s, 'world_boss_defeated', { loot }); safeEmit(s, 'player_state', publicState(players[pid])); }
-                  }
-              });
-              io.emit('world_boss_failed'); 
           }
+          mob.hp = Math.max(0, mob.hp - dmg);
+          socket.emit('rift_monster_hit', { mobId: mob.id, dmg, isCrit: crit, mobName: mob.name, mobHp: mob.hp, maxHp: mob.hpMax, attacker: S.name, skillName: sk.name });
+          if (mob.hp <= 0) killedMobs.push(mob);
       }
 
-      // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (Босс)
+      // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (Разлом)
       if (S.equip) {
-          const shadowBonus = getSetBonus(S.equip, 'Тёмный').bonus;
-          if (shadowBonus > 0) { S.shadowBuff = true; socket.emit('system_msg', { text: `🌑 ${S.name} слился с тенью!` }); }
+          if (getSetBonus(S.equip, 'Тёмный').bonus > 0) { S.shadowBuff = true; socket.emit('system_msg', { text: `🌑 ${S.name} слился с тенью!` }); }
           const lightBonus = getSetBonus(S.equip, 'Светлый').bonus;
           if (lightBonus > 0) { S.lightShieldActive = true; S.lightShieldBonus = lightBonus; socket.emit('system_msg', { text: `☀️ ${S.name} окутан светом!` }); }
           const fireBonus = getSetBonus(S.equip, 'Огненный').bonus;
           if (fireBonus > 0) { S.fireShieldActive = true; S.fireRecoilBonus = fireBonus; socket.emit('system_msg', { text: `🔥 ${S.name} окутан пламенем!` }); }
           const stormBonus = getSetBonus(S.equip, 'Грозовой').bonus;
           if (stormBonus > 0) { S.stormChargeActive = true; S.stormShockBonus = stormBonus; socket.emit('system_msg', { text: `⚡ ${S.name} зарядил электрошок!` }); }
-          const golemBonus = getSetBonus(S.equip, 'Ледяной').bonus;
-          if (golemBonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
+          if (getSetBonus(S.equip, 'Ледяной').bonus > 0 && (!S.iceGolem || S.iceGolem.dead) && Math.random() < 0.30) {
               const golemHp = Math.floor(st.hpMax * 0.3);
               S.iceGolem = { name: 'Ледяной Голем', hp: golemHp, hpMax: golemHp, atk: Math.floor(st.atk * 0.5), dead: false };
               socket.emit('system_msg', { text: `❄️ ${S.name} призвал Ледяного Голема!` });
           }
-          
-          // ⚡ БЛАГОСЛОВЛЕННЫЙ СЕТ (стакается)
-          const blessedBonus = getSetBonus(S.equip, 'Благословенный').bonus;
-          if (blessedBonus > 0) {
-              if (!S.blessedStacks) S.blessedStacks = 0;
-              S.blessedStacks += 1;
-              if (!S.blessedAtkBonus) S.blessedAtkBonus = 0;
-              S.blessedAtkBonus += 0.10; // +10% за стак
+          if (getSetBonus(S.equip, 'Благословенный').bonus > 0) {
+              S.blessedStacks = (S.blessedStacks || 0) + 1;
+              S.blessedAtkBonus = (S.blessedAtkBonus || 0) + 0.10;
               socket.emit('system_msg', { text: `✨ ${S.name} получает +10% к атаке (стак ${S.blessedStacks})!` });
           }
       }
 
-      await savePlayer(S);
-      return;
+      // ---------- убийства: награды, квесты, новый моб ----------
+      for (const mob of killedMobs) {
+          mob.dead = true;
+          await handleRiftMobDeath(charId, rift, mob);
+      }
+
+      await finish();
   };
 
-  socket.on('intent:use_skill', handleSkillUse);
-  socket.on('use_skill', handleSkillUse);
+  socket.on('intent:use_skill', (data) => { if (socket.data.inRift) handleRiftSkill(data); });
+  socket.on('use_skill', (data) => { if (socket.data.inRift) handleRiftSkill(data); });
 
   socket.on('intent:forge_item', async (data) => {
     const charId = socket.data.charId; 

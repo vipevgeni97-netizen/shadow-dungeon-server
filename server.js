@@ -1049,6 +1049,17 @@ io.on('connection', (socket) => {
         
         socket.join(partyId);
         if (supabase) supabase.from('active_parties').upsert({ id: partyId, data: parties[partyId] }).then();
+        
+        // ⚡ ДОБАВЛЯЕМ ПРОВЕРКУ ОБУЧЕНИЯ
+        const p = players[data.charId];
+        if (p && p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
+            const step = TUTORIAL_STEPS[p.tutorial.step];
+            if (step && step.id === 'party') {
+                p.tutorial.ready = true;
+                if (supabase) supabase.from('players').upsert({ char_id: p.charId, data: p }).then();
+                safeEmit(socket, 'player_state', publicState(p));
+            }
+        }  
         socket.emit('party_created', parties[partyId]);
     });
 

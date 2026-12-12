@@ -860,6 +860,12 @@ io.on('connection', (socket) => {
     });
 
     socket.on('attack_world_boss', () => {
+        // ⚡ АНТИКЛИКЕР: не более 10 атак в секунду
+        const now = Date.now();
+        if (!socket.data.lastBossAttack) socket.data.lastBossAttack = 0;
+        if (now - socket.data.lastBossAttack < 100) return;
+        socket.data.lastBossAttack = now;
+
         const p = wbGetFighter(socket);
         if (!p) return;
         const charId = socket.data.charId;
@@ -1256,6 +1262,13 @@ io.on('connection', (socket) => {
 
     socket.on('player_attack', (data) => {
         const charId = socket.data.charId || data.charId;
+        
+        // ⚡ АНТИКЛИКЕР: не более 10 атак в секунду
+        const now = Date.now();
+        if (!socket.data.lastAttack) socket.data.lastAttack = 0;
+        if (now - socket.data.lastAttack < 100) return;
+        socket.data.lastAttack = now;
+
         const party = Object.values(parties).find(p => p.members.some(m => m.id === charId));
         if (!party || party.status !== 'in_progress') return socket.emit('party_lost');
 

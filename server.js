@@ -78,7 +78,8 @@ const worldBoss = {
     damageStats: {},
     playersInFight: [],
     paid: {},
-    name: "Древний Ужас", icon: "👁️", atk: 500, def: 20
+    name: "Древний Ужас", icon: "👁️", atk: 500, def: 20,
+    lastHitCharId: null // ⚡ Для отслеживания последнего удара
 };
 let worldBossAttackInterval = null;
 let worldBossEndTimer = null;
@@ -170,7 +171,7 @@ function wbRemoveFighter(charId) { const i = worldBoss.playersInFight.indexOf(ch
 function spawnWorldBoss() {
     if (worldBoss.active) return; 
     if (worldBossSpawnTimer) { clearTimeout(worldBossSpawnTimer); worldBossSpawnTimer = null; }
-    worldBoss.active = true; worldBoss.hp = WB_HP; worldBoss.maxHp = WB_HP; worldBoss.endTime = Date.now() + WB_LIFETIME_MS; worldBoss.nextSpawnTime = 0; worldBoss.damageStats = {}; worldBoss.playersInFight = []; worldBoss.paid = {};
+    worldBoss.active = true; worldBoss.hp = WB_HP; worldBoss.maxHp = WB_HP; worldBoss.endTime = Date.now() + WB_LIFETIME_MS; worldBoss.nextSpawnTime = 0; worldBoss.damageStats = {}; worldBoss.playersInFight = []; worldBoss.paid = {}; worldBoss.lastHitCharId = null;
     io.emit('world_boss_spawned', wbPublic());
     if (worldBossAttackInterval) clearInterval(worldBossAttackInterval);
     worldBossAttackInterval = setInterval(wbTick, WB_ATTACK_EVERY_MS);
@@ -226,30 +227,106 @@ function wbTick() {
     if (s) safeEmit(s, 'player_state', publicState(target));
 }
 
+// ⚡ ФУНКЦИЯ СОЗДАНИЯ ШКАТУЛКИ
+function createChest(tier, name, icon, img) {
+    return {
+        id: Date.now() + Math.random(),
+        name: name,
+        icon: icon,
+        img: img,
+        rar: 'legend',
+        slot: 'misc',
+        price: 500,
+        tier: 0,
+        chestTier: tier
+    };
+}
+
+// ⚡ ФУНКЦИЯ ВЫДАЧИ ШКАТУЛКИ (с проверкой на переполнение)
+function giveBossChest(player, tier, name, icon, img) {
+    if (!player.inv) player.inv = [];
+    const chest = createChest(tier, name, icon, img);
+    
+    if (player.inv.length >= player.invMax) {
+        if (!player.mailbox) player.mailbox = [];
+        player.mailbox.push({
+            id: Date.now() + Math.random(),
+            type: 'parcel',
+            sender: 'Мировой Босс',
+            item: chest,
+            price: 0,
+            date: new Date().toLocaleString()
+        });
+        const s = wbSocketOf(player.charId);
+        if (s) s.emit('toast', '⚠️ Рюкзак полон! Награда отправлена на почту.');
+    } else {
+        player.inv.push(chest);
+    }
+}
+
 function endWorldBoss(victory) {
     if (!worldBoss.active) return;
-    worldBoss.active = false; worldBoss.nextSpawnTime = Date.now() + WB_RESPAWN_MS;
+    worldBoss.active = false; 
+    worldBoss.nextSpawnTime = Date.now() + WB_RESPAWN_MS;
+    
     if (worldBossAttackInterval) { clearInterval(worldBossAttackInterval); worldBossAttackInterval = null; }
     if (worldBossEndTimer) { clearTimeout(worldBossEndTimer); worldBossEndTimer = null; }
+    
     const fighters = [...worldBoss.playersInFight];
 
     if (victory) {
         console.log('🏆 Мировой Босс повержен!');
+        
+        // 1. Сортируем участников по урону (от большего к меньшему)
+        const sortedDamage = Object.entries(worldBoss.damageStats)
+            .filter(([pid, dmg]) => dmg > 0)
+            .sort((a, b) => b[1] - a[1]);
+            
+        // Определяем топ-5
+        const top5Ids = sortedDamage.slice(0, 5).map(entry => entry[0]);
+        const lastHitCharId = worldBoss.lastHitCharId;
+
         fighters.forEach(pid => {
             const pl = players[pid];
             if (!pl) return;
-            const loot = [genItem(3, 'unique'), genItem(3, 'rare')];
-            if (!pl.inv) pl.inv = [];
-            loot.forEach(it => pl.inv.push(it));
-            const s = wbSocketOf(pid);
-            if (s) safeEmit(s, 'world_boss_defeated', { loot, damage: worldBoss.damageStats[pid] || 0 });
+
+            const dmgDealt = worldBoss.damageStats[pid] || 0;
+            const gotLoot = [];
+
+            // ⚡ ПРАВИЛО 1: Ударил хоть раз — Серебряная шкатулка
+            if (dmgDealt > 0) {
+                giveBossChest(pl, 1, 'Серебряная шкатулка', '📦', 'chest_silver.png');
+                gotLoot.push('Серебряная шкатулка');
+            }
+
+            // ⚡ ПРАВИЛО 2: Нанес последний удар — Мифриловая шкатулка
+            if (pid === lastHitCharId) {
+                giveBossChest(pl, 3, 'Мифриловая шкатулка', '🎁', 'chest_mithril.png');
+                gotLoot.push('Мифриловая шкатулка');
+            }
+
+            // ⚡ ПРАВИЛО 3: Топ-5 по урону — Золотая шкатулка
+            if (top5Ids.includes(pid)) {
+                giveBossChest(pl, 2, 'Золотая шкатулка', '🏆', 'chest_gold.png');
+                gotLoot.push('Золотая шкатулка');
+            }
+
             savePlayer(pl);
+            const s = wbSocketOf(pid);
+            if (s) {
+                safeEmit(s, 'world_boss_defeated', { 
+                    loot: gotLoot, 
+                    damage: dmgDealt 
+                });
+            }
         });
+
         io.emit('world_boss_status', wbPublic());
     } else {
         console.log('👁️ Мировой Босс ушёл. Ждем следующего.');
         io.emit('world_boss_failed', { nextSpawnTime: worldBoss.nextSpawnTime });
     }
+    
     fighters.forEach(pid => { const s = wbSocketOf(pid); if (s) s.leave(WB_ROOM); });
     worldBoss.playersInFight = [];
     if (worldBossSpawnTimer) clearTimeout(worldBossSpawnTimer);
@@ -277,7 +354,10 @@ function wbDealSkillDamage(charId, p, dmg, isCrit, skillName) {
         participants: wbParticipants(), skillName: skillName || null
     });
 
-    if (worldBoss.hp <= 0) endWorldBoss(true);
+    if (worldBoss.hp <= 0) {
+        worldBoss.lastHitCharId = charId;
+        endWorldBoss(true);
+    }
 }
 
 // ⚡ УНИВЕРСАЛЬНАЯ ФУНКЦИЯ УРОНА ОТ ОБЫЧНОЙ АТАКИ (ТРАТИТ ЗАРЯДЫ)
@@ -331,7 +411,10 @@ function wbDealBasicDamage(charId, p, dmg, isCrit) {
         participants: wbParticipants(), skillName: null
     });
 
-    if (worldBoss.hp <= 0) endWorldBoss(true);
+    if (worldBoss.hp <= 0) {
+        worldBoss.lastHitCharId = charId; // ⚡ Запоминаем последний удар
+        endWorldBoss(true);
+    }
 }
 
 setTimeout(spawnWorldBoss, 10000);

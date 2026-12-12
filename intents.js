@@ -1160,6 +1160,7 @@ module.exports = function registerIntents(io, socket, ctx) {
       const socketForUser = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === charId);
       if (socketForUser) {
           socketForUser.emit('toast', msg);
+          safeEmit(socketForUser, 'player_state', publicState(S)); // ⚡ ВОТ ЭТА СТРОКА РЕШАЕТ ПРОБЛЕМУ
       }
   }
 

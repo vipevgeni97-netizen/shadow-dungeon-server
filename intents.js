@@ -882,6 +882,13 @@ module.exports = function registerIntents(io, socket, ctx) {
     item.def = Math.ceil((item.def || 0) * 1.1);
     item.hp = Math.ceil((item.hp || 0) * 1.1);
     if (item.luck) item.luck = Math.ceil(item.luck * 1.1);
+    // ⚡ ДОБАВЛЯЕМ ПРОВЕРКУ ОБУЧЕНИЯ (КУЗНИЦА)
+    if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
+        const step = TUTORIAL_STEPS[S.tutorial.step];
+        if (step && step.id === 'forge') {
+            S.tutorial.ready = true;
+        }
+    }
 
     await savePlayer(S);
     socket.emit('toast', `✅ Предмет улучшен до +${item.tier}!`);

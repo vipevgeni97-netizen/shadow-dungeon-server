@@ -50,44 +50,53 @@ module.exports = function registerAdminIntents(io, socket, ctx) {
 
     // 1. Удаление сообщения из чата (таверна / аукцион / чат группы)
     socket.on('intent:admin_delete_msg', async (data) => {
-    if (!requireAdmin()) return;
+        if (!requireAdmin()) return;
 
-    const { channel, msgId } = data || {};
-    if (typeof channel !== 'string' || msgId === undefined || msgId === null) return;
+        const { channel, msgId } = data || {};
+        if (typeof channel !== 'string' || msgId === undefined || msgId === null) return;
 
-    // ⚡ Конвертируем ID в число (так как в базе int8)
-    const numericId = Number(msgId);
-    if (isNaN(numericId)) {
-        return socket.emit('toast', '❌ Некорректный ID сообщения.');
-    }
-
-    if (channel.startsWith('party_')) {
-        const partyId = channel.replace('party_', '');
-        const party = parties[partyId];
-        if (party && party.chatHistory) {
-            party.chatHistory = party.chatHistory.filter(m => String(m.id) !== String(msgId));
+        // ⚡ Конвертируем ID в число (так как в базе int8)
+        const numericId = Number(msgId);
+        if (isNaN(numericId)) {
+            return socket.emit('toast', '❌ Некорректный ID сообщения.');
         }
-        io.to(partyId).emit('msg_deleted', { channel, msgId });
-    } else {
-        if (supabase) {
-            // ⚡ Передаем numericId и добавляем логирование ошибки
-            const { error } = await supabase
-                .from('tavern_messages')
-                .delete()
-                .eq('id', numericId) 
-                .eq('channel', channel);
-            
-            if (error) {
-                // Теперь в консоли сервера вы увидите точную причину
-                console.error('❌ ОШИБКА УДАЛЕНИЯ ИЗ БД:', error); 
-                return socket.emit('toast', '❌ Не удалось удалить сообщение из базы.');
+
+        if (channel.startsWith('party_')) {
+            const partyId = channel.replace('party_', '');
+            const party = parties[partyId];
+            if (party && party.chatHistory) {
+                party.chatHistory = party.chatHistory.filter(m => String(m.id) !== String(msgId));
             }
-        }
-        io.emit('msg_deleted', { channel, msgId });
-    }
+            io.to(partyId).emit('msg_deleted', { channel, msgId });
+            socket.emit('toast', '🗑 Сообщение удалено!');
+        } else {
+            if (supabase) {
+                // ⚡ Добавляем .select(), чтобы проверить, реально ли удалились данные
+                const { data: deletedData, error } = await supabase
+                    .from('tavern_messages')
+                    .delete()
+                    .eq('id', numericId) 
+                    .eq('channel', channel)
+                    .select();
+                
+                if (error) {
+                    console.error('❌ ОШИБКА УДАЛЕНИЯ ИЗ БД:', error); 
+                    // Показываем точную ошибку от Supabase на экран админу
+                    return socket.emit('toast', `❌ Ошибка БД: ${error.message}`); 
+                }
 
-    socket.emit('toast', '🗑 Сообщение удалено!');
-});
+                // Если массив пустой, значит RLS заблокировал удаление
+                if (!deletedData || deletedData.length === 0) {
+                    console.warn('⚠️ Сообщение не найдено или RLS заблокировал удаление.');
+                    return socket.emit('toast', '❌ Нет прав (RLS) или сообщение уже удалено.');
+                }
+            }
+            
+            // Если всё успешно, рассылаем всем игрокам команду убрать это сообщение из чата
+            io.emit('msg_deleted', { channel, msgId });
+            socket.emit('toast', '🗑 Сообщение удалено!');
+        }
+    });
 
     // 2. Наказания: mute / unmute / ban / unban / kick
     //    Цель указывается по targetId или по нику (targetName). Работает и для игроков не в сети.

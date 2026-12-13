@@ -1,78 +1,153 @@
 // admin.js
+// Команды модерации. Доступны только игрокам, чей charId есть в ADMIN_IDS (см. server.js).
 
 module.exports = function registerAdminIntents(io, socket, ctx) {
-    const { players, savePlayer, supabase, parties, ADMIN_IDS } = ctx;
+    const { players, savePlayer, supabase, parties, ADMIN_IDS, loadPlayer } = ctx;
 
-    // Функция проверки прав (дублируется локально для безопасности)
     function isAdmin(charId) {
-        return ADMIN_IDS.includes(charId);
+        return !!charId && ADMIN_IDS.includes(charId);
     }
 
-    // 1. Удаление сообщения
-    socket.on('intent:admin_delete_msg', async (data) => {
-        const charId = socket.data.charId;
-        if (!isAdmin(charId)) return socket.emit('toast', '❌ У вас нет прав!');
+    // Проверка прав для текущего сокета (права берутся с сервера, клиенту верить нельзя)
+    function requireAdmin() {
+        if (!isAdmin(socket.data.charId)) {
+            socket.emit('toast', '❌ У вас нет прав!');
+            return false;
+        }
+        return true;
+    }
 
-        const { channel, msgId } = data;
-        
-        if (supabase && !channel.startsWith('party_')) {
-            await supabase.from('tavern_messages').delete().eq('id', msgId);
-        } else if (channel.startsWith('party_')) {
+    function socketsOf(charId) {
+        return Array.from(io.sockets.sockets.values()).filter(x => x.data.charId === charId);
+    }
+
+    // Ищем игрока по charId или по нику (в памяти, затем в БД) — работает и для тех, кто сейчас оффлайн
+    async function findTarget(data) {
+        data = data || {};
+        if (data.targetId) {
+            return loadPlayer ? await loadPlayer(data.targetId) : players[data.targetId];
+        }
+        const name = typeof data.targetName === 'string' ? data.targetName.trim() : '';
+        if (!name) return null;
+
+        let target = Object.values(players).find(p => p && p.name === name);
+        if (!target && supabase) {
+            try {
+                const { data: row } = await supabase.from('players').select('*').filter('data->>name', 'eq', name).single();
+                if (row && row.data && row.data.charId) {
+                    target = players[row.data.charId] || row.data;
+                    if (!players[target.charId]) players[target.charId] = target;
+                }
+            } catch (e) {}
+        }
+        return target || null;
+    }
+
+    // 0. Клиент может запросить свой статус админа
+    socket.on('intent:admin_status', () => {
+        socket.emit('admin_status', isAdmin(socket.data.charId));
+    });
+
+    // 1. Удаление сообщения из чата (таверна / аукцион / чат группы)
+    socket.on('intent:admin_delete_msg', async (data) => {
+        if (!requireAdmin()) return;
+
+        const { channel, msgId } = data || {};
+        if (typeof channel !== 'string' || msgId === undefined || msgId === null) return;
+
+        if (channel.startsWith('party_')) {
             const partyId = channel.replace('party_', '');
             const party = parties[partyId];
             if (party && party.chatHistory) {
                 party.chatHistory = party.chatHistory.filter(m => String(m.id) !== String(msgId));
             }
+            io.to(partyId).emit('msg_deleted', { channel, msgId });
+        } else {
+            if (supabase) {
+                const { error } = await supabase.from('tavern_messages').delete().eq('id', msgId).eq('channel', channel);
+                if (error) return socket.emit('toast', '❌ Не удалось удалить сообщение из базы.');
+            }
+            io.emit('msg_deleted', { channel, msgId });
         }
-        
-        // Сообщаем всем клиентам, что сообщение удалено
-        io.emit('msg_deleted', { channel, msgId });
+
         socket.emit('toast', '🗑 Сообщение удалено!');
     });
 
-    // 2. Мут / Бан игрока
+    // 2. Наказания: mute / unmute / ban / unban / kick
+    //    Цель указывается по targetId или по нику (targetName). Работает и для игроков не в сети.
     socket.on('intent:admin_punish_player', async (data) => {
-        const charId = socket.data.charId;
-        if (!isAdmin(charId)) return socket.emit('toast', '❌ У вас нет прав!');
+        if (!requireAdmin()) return;
 
-        const { targetId, type } = data; // type = 'mute' или 'ban'
-        const target = players[targetId];
-        if (!target) return socket.emit('toast', '❌ Игрок не найден онлайн.');
+        const type = data && data.type;
+        if (!['mute', 'unmute', 'ban', 'unban', 'kick'].includes(type)) return;
 
-        if (type === 'mute') {
-            target.isMuted = !target.isMuted;
+        const target = await findTarget(data);
+        if (!target || !target.charId) return socket.emit('toast', '❌ Игрок не найден.');
+        if (isAdmin(target.charId)) return socket.emit('toast', '❌ Нельзя применить это к администратору.');
+
+        const targetSockets = socketsOf(target.charId);
+        const adminName = (players[socket.data.charId] || {}).name || socket.data.charId;
+
+        if (type === 'mute' || type === 'unmute') {
+            target.isMuted = (type === 'mute');
             await savePlayer(target);
-            socket.emit('toast', `🔇 Игрок ${target.name} ${target.isMuted ? 'заглушен' : 'разглушен'}.`);
-            
-            const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === targetId);
-            if (s) s.emit('toast', target.isMuted ? '🔇 Вам запретили писать в чат!' : '🔊 Вам разрешили писать в чат.');
-        } 
+            socket.emit('toast', `${target.isMuted ? '🔇' : '🔊'} Игрок ${target.name} ${target.isMuted ? 'заглушен' : 'разглушен'}.`);
+            targetSockets.forEach(s => s.emit('toast', target.isMuted ? '🔇 Вам запретили писать в чат!' : '🔊 Вам снова разрешено писать в чат.'));
+        }
         else if (type === 'ban') {
             target.isBanned = true;
             await savePlayer(target);
             socket.emit('toast', `⛔ Игрок ${target.name} забанен.`);
-            
-            // Кикаем игрока с сервера
-            const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === targetId);
-            if (s) {
+            targetSockets.forEach(s => {
+                s.data.banned = true;
                 s.emit('toast', '⛔ Вы были забанены администратором.');
                 setTimeout(() => s.disconnect(), 1000);
-            }
+            });
         }
+        else if (type === 'unban') {
+            target.isBanned = false;
+            await savePlayer(target);
+            socket.emit('toast', `✅ Игрок ${target.name} разбанен.`);
+        }
+        else if (type === 'kick') {
+            if (targetSockets.length === 0) return socket.emit('toast', '❌ Игрок сейчас не в сети.');
+            socket.emit('toast', `👢 Игрок ${target.name} отключён от сервера.`);
+            targetSockets.forEach(s => {
+                s.emit('toast', '👢 Вы были отключены администратором.');
+                setTimeout(() => s.disconnect(), 1000);
+            });
+        }
+
+        console.log(`👑 Админ ${adminName} -> ${type} -> ${target.name} (${target.charId})`);
     });
 
-    // 3. Выдача / Снятие админки (если ты хочешь делать это прямо из игры)
-    socket.on('intent:admin_give_rights', async (data) => {
-        const charId = socket.data.charId;
-        if (!isAdmin(charId)) return;
+    // 3. Объявление для всех игроков онлайн
+    socket.on('intent:admin_announce', (data) => {
+        if (!requireAdmin()) return;
+        const text = String((data && data.text) || '').trim().slice(0, 200);
+        if (!text) return;
+        io.emit('toast', `📢 ${text}`);
+    });
 
-        const { targetId, action } = data;
+    // 4. Выдача / снятие админки (действует до перезапуска сервера; постоянные админы — в ADMIN_IDS в server.js)
+    socket.on('intent:admin_give_rights', async (data) => {
+        if (!requireAdmin()) return;
+
+        const { targetId, action } = data || {};
+        if (!targetId || typeof targetId !== 'string') return;
+
         if (action === 'add' && !ADMIN_IDS.includes(targetId)) {
             ADMIN_IDS.push(targetId);
+            socketsOf(targetId).forEach(s => s.emit('admin_status', true));
             socket.emit('toast', `👑 Игрок ${targetId} теперь админ!`);
         } else if (action === 'remove') {
+            if (targetId === socket.data.charId) return socket.emit('toast', '❌ Нельзя снять права с самого себя.');
             const idx = ADMIN_IDS.indexOf(targetId);
-            if (idx !== -1) { ADMIN_IDS.splice(idx, 1); socket.emit('toast', 'Права сняты.'); }
+            if (idx !== -1) {
+                ADMIN_IDS.splice(idx, 1);
+                socketsOf(targetId).forEach(s => s.emit('admin_status', false));
+                socket.emit('toast', 'Права сняты.');
+            }
         }
     });
 };

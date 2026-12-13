@@ -166,17 +166,42 @@ module.exports = function registerIntents(io, socket, ctx) {
   });
 
   socket.on('intent:create_player', async (data) => {
-    try {
-      const charId = socket.data.charId;
-      if (!charId) return socket.emit('error_msg', 'no_char_id');
-      if (players[charId]) return socket.emit('player_state', publicState(players[charId]));
-      const S = createNewPlayer({ name: data && data.name, race: data && data.race, cls: data && data.cls, charId: charId });
-      while (S.qBoard.length < 4) { S.qBoard.push(genQuest(S.lvl)); }
-      players[charId] = S;
-      await savePlayer(S);
-      socket.emit('toast', 'Персонаж создан!');
-    } catch (e) { socket.emit('error_msg', 'create_failed: ' + e.message); }
-  });
+  try {
+    const charId = socket.data.charId;
+    if (!charId) return socket.emit('error_msg', 'no_char_id');
+    
+    // ⚡ Проверка на существующего игрока
+    if (players[charId]) return socket.emit('player_state', publicState(players[charId]));
+
+    const newName = (data && data.name) ? data.name.trim() : 'Герой';
+
+    // ⚡ ПРОВЕРКА УНИКАЛЬНОСТИ ИМЕНИ
+    if (supabase) {
+        // Ищем в базе любого игрока с таким же именем
+        const { data: existingPlayers, error } = await supabase
+            .from('players')
+            .select('char_id')
+            .eq('data->>name', newName);
+
+        if (existingPlayers && existingPlayers.length > 0) {
+            return socket.emit('error_msg', '❌ Это имя уже занято другим героем!');
+        }
+    } else {
+        // Если базы нет, проверяем в оперативной памяти
+        const isNameTaken = Object.values(players).some(p => p.name === newName);
+        if (isNameTaken) return socket.emit('error_msg', '❌ Это имя уже занято другим героем!');
+    }
+
+    // Создаем персонажа
+    const S = createNewPlayer({ name: newName, race: data && data.race, cls: data && data.cls, charId: charId });
+    while (S.qBoard.length < 4) { S.qBoard.push(genQuest(S.lvl)); }
+    players[charId] = S;
+    await savePlayer(S);
+    socket.emit('toast', '✅ Персонаж создан!');
+  } catch (e) { 
+      socket.emit('error_msg', 'create_failed: ' + e.message); 
+  }
+});
 
   socket.on('intent:request_state', async () => {
     const charId = socket.data.charId;

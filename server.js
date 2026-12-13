@@ -9,6 +9,7 @@ const registerIntents = require('./intents.js');
 const { publicState } = require('./playerState.js');
 const rateLimit = require('./rateLimit.js');
 const { registerAuctionIntents, startAuctionCleanup } = require('./auction.js');
+const { cleanText } = require('./badWords.js'); // ⚡ ПОДКЛЮЧАЕМ ФИЛЬТР
 
 const app = express();
 const server = http.createServer(app);
@@ -792,7 +793,9 @@ io.on('connection', (socket) => {
             if (p.silver < 5) return socket.emit('toast', '❌ Недостаточно серебра!');
         }
 
-        const msg = { sender_name: p.name, text: text.trim(), channel: channel };
+        // ⚡ ОЧИЩАЕМ ТЕКСТ ОТ МАТА
+        const cleanMsgText = cleanText(text.trim());
+        const msg = { sender_name: p.name, text: cleanMsgText, channel: channel };
 
         if (supabase && !channel.startsWith('party_')) {
             const { error } = await supabase.from('tavern_messages').insert([msg]);

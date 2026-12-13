@@ -12,6 +12,9 @@ const rateLimit = require('./rateLimit.js');
 const { registerAuctionIntents, startAuctionCleanup } = require('./auction.js');
 const { cleanText } = require('./badWords.js'); // ⚡ ПОДКЛЮЧАЕМ ФИЛЬТР
 
+// ⚡ МАССИВ АДМИНОВ (ВСТАВЬ СЮДА СВОЙ ID)
+const ADMIN_IDS = ['ID_1797164379928_840']; 
+
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
@@ -720,6 +723,11 @@ io.on('connection', (socket) => {
 
     registerAuctionIntents(io, socket, {
         players, savePlayer, supabase, auctionLots, publicState
+    });
+
+    // ⚡ ПОДКЛЮЧАЕМ АДМИНКУ
+    registerAdminIntents(io, socket, {
+        players, savePlayer, supabase, parties, ADMIN_IDS
     });
 
     socket.on('set_char_id', (charId) => { 

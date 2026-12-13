@@ -785,6 +785,27 @@ io.on('connection', (socket) => {
         const charId = socket.data.charId;
         const p = players[charId];
         if (!p || !text || !text.trim()) return;
+            // ⚡ АНТИСПАМ ДЛЯ ЧАТОВ (Таверна и Аукцион)
+        if (channel === 'tavern' || channel === 'auction') {
+            const now = Date.now();
+            const ONE_MINUTE = 60 * 1000;
+            
+            if (!p.lastChatTimes) p.lastChatTimes = {};
+            if (!p.lastChatTimes[channel]) p.lastChatTimes[channel] = [];
+
+            // Очищаем старые записи (старше 1 минуты)
+            p.lastChatTimes[channel] = p.lastChatTimes[channel].filter(time => now - time < ONE_MINUTE);
+
+            // Если уже 2 сообщения за минуту — блокируем
+            if (p.lastChatTimes[channel].length >= 2) {
+                const waitTime = Math.ceil((ONE_MINUTE - (now - p.lastChatTimes[channel][0])) / 1000);
+                return socket.emit('toast', `⏳ Не так быстро! Подождите ${waitTime} сек. (Лимит: 2 сообщения/мин)`);
+            }
+
+            // Добавляем текущее время в историю
+            p.lastChatTimes[channel].push(now);
+        }
+        
 
         if (channel === 'tavern') {
             if (!p.materials) p.materials = {};

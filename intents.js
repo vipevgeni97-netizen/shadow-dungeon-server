@@ -527,6 +527,19 @@ module.exports = function registerIntents(io, socket, ctx) {
   socket.on('intent:start_rift', async () => {
       const charId = socket.data.charId; const S = players[charId]; if (!S) return;
       if (activeRifts[charId]) return socket.emit('toast', 'Вы уже в разломе!');
+
+      // ⚡ ПРОВЕРКА ДНЕВНОГО ЛИМИТА
+      const today = new Date().toISOString().split('T')[0];
+      if (S.lastRiftDate !== today) {
+          S.lastRiftDate = today;
+          S.riftAttemptsToday = 0;
+      }
+      if (S.riftAttemptsToday >= 5) {
+          return socket.emit('toast', '❌ Вы исчерпали лимит попыток в Разлом на сегодня (5/5). Возвращайтесь завтра!');
+      }
+      S.riftAttemptsToday += 1;
+      await savePlayer(S);
+
       const st = calcStats(S); S.hp = st.hpMax; S.mp = st.mpMax;
       
       const firstMob = genRiftMob(1);

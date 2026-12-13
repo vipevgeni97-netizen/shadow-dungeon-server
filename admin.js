@@ -50,28 +50,44 @@ module.exports = function registerAdminIntents(io, socket, ctx) {
 
     // 1. Удаление сообщения из чата (таверна / аукцион / чат группы)
     socket.on('intent:admin_delete_msg', async (data) => {
-        if (!requireAdmin()) return;
+    if (!requireAdmin()) return;
 
-        const { channel, msgId } = data || {};
-        if (typeof channel !== 'string' || msgId === undefined || msgId === null) return;
+    const { channel, msgId } = data || {};
+    if (typeof channel !== 'string' || msgId === undefined || msgId === null) return;
 
-        if (channel.startsWith('party_')) {
-            const partyId = channel.replace('party_', '');
-            const party = parties[partyId];
-            if (party && party.chatHistory) {
-                party.chatHistory = party.chatHistory.filter(m => String(m.id) !== String(msgId));
-            }
-            io.to(partyId).emit('msg_deleted', { channel, msgId });
-        } else {
-            if (supabase) {
-                const { error } = await supabase.from('tavern_messages').delete().eq('id', msgId).eq('channel', channel);
-                if (error) return socket.emit('toast', '❌ Не удалось удалить сообщение из базы.');
-            }
-            io.emit('msg_deleted', { channel, msgId });
+    // ⚡ Конвертируем ID в число (так как в базе int8)
+    const numericId = Number(msgId);
+    if (isNaN(numericId)) {
+        return socket.emit('toast', '❌ Некорректный ID сообщения.');
+    }
+
+    if (channel.startsWith('party_')) {
+        const partyId = channel.replace('party_', '');
+        const party = parties[partyId];
+        if (party && party.chatHistory) {
+            party.chatHistory = party.chatHistory.filter(m => String(m.id) !== String(msgId));
         }
+        io.to(partyId).emit('msg_deleted', { channel, msgId });
+    } else {
+        if (supabase) {
+            // ⚡ Передаем numericId и добавляем логирование ошибки
+            const { error } = await supabase
+                .from('tavern_messages')
+                .delete()
+                .eq('id', numericId) 
+                .eq('channel', channel);
+            
+            if (error) {
+                // Теперь в консоли сервера вы увидите точную причину
+                console.error('❌ ОШИБКА УДАЛЕНИЯ ИЗ БД:', error); 
+                return socket.emit('toast', '❌ Не удалось удалить сообщение из базы.');
+            }
+        }
+        io.emit('msg_deleted', { channel, msgId });
+    }
 
-        socket.emit('toast', '🗑 Сообщение удалено!');
-    });
+    socket.emit('toast', '🗑 Сообщение удалено!');
+});
 
     // 2. Наказания: mute / unmute / ban / unban / kick
     //    Цель указывается по targetId или по нику (targetName). Работает и для игроков не в сети.

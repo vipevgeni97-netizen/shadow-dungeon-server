@@ -31,6 +31,7 @@ const players = {};
 const activeCrafts = {}; 
 const activeWorkshop = {}; 
 const auctionLots = {}; 
+const supportChats = {}; // ⚡ Хранилище для тикетов поддержки
 
 function safeEmit(target, event, data) {
     try {
@@ -782,6 +783,19 @@ io.on('connection', (socket) => {
     });
     
     socket.on('get_chat_history', async (channel) => {
+        // ⚡ ЧАТЫ ПОДДЕРЖКИ
+        if (channel.startsWith('support_')) {
+            const targetId = channel.replace('support_', '');
+            const isAdmin = ADMIN_IDS.includes(socket.data.charId);
+            const isOwner = socket.data.charId === targetId;
+            
+            // Защита: обычный игрок может смотреть только свой чат
+            if (!isAdmin && !isOwner) return;
+
+            socket.join(channel); // Подписываем на обновления в реальном времени
+            return socket.emit('chat_history', { channel, messages: supportChats[targetId]?.messages || [] });
+        }
+
         if (channel.startsWith('party_')) {
             const partyId = channel.replace('party_', '');
             const party = parties[partyId];
@@ -813,7 +827,43 @@ io.on('connection', (socket) => {
         // ⚡ МУТ: заглушенный игрок не может писать ни в один чат
         if (p.isMuted) return socket.emit('toast', '🔇 Вам запрещено писать в чат.');
 
-            // ⚡ АНТИСПАМ ДЛЯ ЧАТОВ (Таверна и Аукцион)
+        // ⚡ ОТПРАВКА В ПОДДЕРЖКУ
+        if (channel.startsWith('support_')) {
+            const targetId = channel.replace('support_', '');
+            const isAdmin = ADMIN_IDS.includes(charId);
+            const isOwner = charId === targetId;
+
+            if (!isAdmin && !isOwner) return; // Защита
+
+            const cleanMsg = cleanText(text.trim());
+            const msg = { 
+                id: 's_' + Date.now(), 
+                sender_name: p.name, 
+                text: cleanMsg, 
+                channel, 
+                isAdmin: isAdmin 
+            };
+            
+            if (!supportChats[targetId]) {
+                supportChats[targetId] = { name: isOwner ? p.name : 'Игрок', messages: [], lastUpdate: Date.now() };
+            }
+            supportChats[targetId].messages.push(msg);
+            supportChats[targetId].lastUpdate = Date.now();
+            if (isOwner) supportChats[targetId].name = p.name; // Обновляем имя на актуальное
+
+            io.to(channel).emit('new_chat_message', msg);
+
+            // Если пишет игрок — уведомляем всех админов онлайн
+            if (!isAdmin) {
+                ADMIN_IDS.forEach(adminId => {
+                    const adminSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === adminId);
+                    if (adminSocket) adminSocket.emit('new_support_ticket', { charId: targetId, name: p.name });
+                });
+            }
+            return; // Выходим, чтобы не списывать серебро/черепа
+        }
+
+        // ⚡ АНТИСПАМ ДЛЯ ЧАТОВ (Таверна и Аукцион)
         if (channel === 'tavern' || channel === 'auction') {
             const now = Date.now();
             const ONE_MINUTE = 60 * 1000;
@@ -1077,6 +1127,18 @@ io.on('connection', (socket) => {
         if (!activeWorkshop[charId]) return; 
         delete activeWorkshop[charId];
         socket.emit('workshop_canceled');
+    });
+
+    // ⚡ ЗАПРОС СПИСКА ТИКЕТОВ (ТОЛЬКО ДЛЯ АДМИНОВ)
+    socket.on('get_support_tickets', () => {
+        if (!ADMIN_IDS.includes(socket.data.charId)) return;
+        const tickets = Object.entries(supportChats).map(([id, data]) => ({
+            id, 
+            name: data.name, 
+            lastMessage: data.messages[data.messages.length - 1]?.text || '', 
+            time: data.lastUpdate
+        })).sort((a, b) => b.time - a.time);
+        socket.emit('support_tickets_list', tickets);
     });
 
     socket.on('get_online_players', () => {

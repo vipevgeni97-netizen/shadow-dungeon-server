@@ -706,6 +706,7 @@ function hitEnemyBySkill(party, enemy, dmg, crit, attacker, p, sk, socket) {
 io.on('connection', (socket) => {
 
     socket.use((packet, next) => {
+        if (socket.data.banned) return; // ⚡ забаненный игрок: все пакеты игнорируются
         const name = packet[0];
         if (name === 'set_char_id' || name === 'load_player') return next();
         if (name.startsWith('auction:') || name === 'get_chat_history' || name === 'send_chat_message') return next();
@@ -727,11 +728,25 @@ io.on('connection', (socket) => {
 
     // ⚡ ПОДКЛЮЧАЕМ АДМИНКУ
     registerAdminIntents(io, socket, {
-        players, savePlayer, supabase, parties, ADMIN_IDS
+        players, savePlayer, supabase, parties, ADMIN_IDS, loadPlayer: wbLoadPlayer
     });
 
-    socket.on('set_char_id', (charId) => { 
+    socket.on('set_char_id', async (charId) => { 
         socket.data.charId = charId; 
+
+        // ⚡ ПРОВЕРКА БАНА (в том числе для оффлайн-профилей из БД)
+        if (charId) {
+            const banCheck = await wbLoadPlayer(charId);
+            if (banCheck && banCheck.isBanned) {
+                socket.data.banned = true;
+                socket.emit('toast', '⛔ Ваш аккаунт заблокирован администратором.');
+                setTimeout(() => socket.disconnect(), 500);
+                return;
+            }
+        }
+        // ⚡ СООБЩАЕМ КЛИЕНТУ, АДМИН ЛИ ОН (клиент показывает кнопки модерации)
+        socket.emit('admin_status', ADMIN_IDS.includes(charId));
+
         for (const pId in parties) {
             const party = parties[pId];
             const member = party.members.find(m => m.id === charId);
@@ -794,6 +809,10 @@ io.on('connection', (socket) => {
         const charId = socket.data.charId;
         const p = players[charId];
         if (!p || !text || !text.trim()) return;
+
+        // ⚡ МУТ: заглушенный игрок не может писать ни в один чат
+        if (p.isMuted) return socket.emit('toast', '🔇 Вам запрещено писать в чат.');
+
             // ⚡ АНТИСПАМ ДЛЯ ЧАТОВ (Таверна и Аукцион)
         if (channel === 'tavern' || channel === 'auction') {
             const now = Date.now();
@@ -825,12 +844,16 @@ io.on('connection', (socket) => {
 
         // ⚡ ОЧИЩАЕМ ТЕКСТ ОТ МАТА
         const cleanMsgText = cleanText(text.trim());
-        const msg = { sender_name: p.name, text: cleanMsgText, channel: channel };
+        const row = { sender_name: p.name, text: cleanMsgText, channel: channel };
 
+        // ⚡ У каждого сообщения есть id — по нему администратор может его удалить
+        let msgId = 'm_' + Date.now() + '_' + Math.floor(Math.random() * 1000000);
         if (supabase && !channel.startsWith('party_')) {
-            const { error } = await supabase.from('tavern_messages').insert([msg]);
+            const { data: inserted, error } = await supabase.from('tavern_messages').insert([row]).select('id').single();
             if (error) return socket.emit('toast', '❌ Ошибка сервера.');
+            if (inserted && inserted.id !== undefined && inserted.id !== null) msgId = inserted.id;
         }
+        const msg = { id: msgId, ...row };
         
         if (channel === 'tavern') p.materials.skull -= 1;
         else if (channel === 'auction') p.silver -= 5;
@@ -1133,6 +1156,15 @@ io.on('connection', (socket) => {
     socket.on('reconnect_player', (data) => {
         socket.data.charId = data.charId;
         socket.data.name = data.name;
+
+        const bannedCheck = players[data.charId];
+        if (bannedCheck && bannedCheck.isBanned) {
+            socket.data.banned = true;
+            socket.emit('toast', '⛔ Ваш аккаунт заблокирован администратором.');
+            setTimeout(() => socket.disconnect(), 500);
+            return;
+        }
+        socket.emit('admin_status', ADMIN_IDS.includes(data.charId));
         
         let party = null;
         for (const pId in parties) {

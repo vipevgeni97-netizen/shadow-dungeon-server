@@ -57,12 +57,10 @@ const BAD_WORDS = [
     'фашист', 'фашисты', 'фашистский', 'нацист', 'нацисты', 'нацистский',
     'террорист', 'террористы', 'терроризм',
 
-// ================= НАРКОТИКИ И ИХ СЛЕНГОВЫЕ НАЗВАНИЯ =================
-// Общие термины
-'нарко', 'наркот', 'нарик', 'дурман', 'кайф', 'торч', 'торчать', 'приход', 'трип', 'лсд', 'lsd', 'кислота', 'марки', 'колеса', 'таблы', 'фен', 'винт', 'мулька', 'закладка', 'закладки', 'клад', 'кладмен', 'трава', 'травка', 'шмаль', 'ганжубас', 'марихуана', 'конопля', 'анаша', 'план', 'гашиш', 'гаш', 'бошки', 'шишки', 'спайс', 'спайсы', 'соль', 'соли', 'скорость', 'кокс', 'кокаин', 'героин', 'герыч', 'опиум', 'морфин', 'метадон', 'амфетамин', 'мефедрон', 'меф', 'экстази', 'мдма', 'mdma', 'псилоцибин', 'грибы', 'мухомор', 'кетамин', 'кетамин', 'трамадол', 'трамал', 'колёса', 'феназепам', 'сироп', 'бутират', 'нюхать', 'нюхнуть', 'вмазаться', 'вмазать', 'уколоться', 'укол', 'ширнуться', 'ширево', 'доза', 'передоз', 'передозировка', 'ломка', 'абстинентный', 'синдром',
+    // ================= НАРКОТИКИ И ИХ СЛЕНГОВЫЕ НАЗВАНИЯ =================
+    'нарко', 'наркот', 'нарик', 'дурман', 'кайф', 'торч', 'торчать', 'приход', 'трип', 'лсд', 'lsd', 'кислота', 'марки', 'колеса', 'таблы', 'фен', 'винт', 'мулька', 'закладка', 'закладки', 'клад', 'кладмен', 'трава', 'травка', 'шмаль', 'ганжубас', 'марихуана', 'конопля', 'анаша', 'план', 'гашиш', 'гаш', 'бошки', 'шишки', 'спайс', 'спайсы', 'соль', 'соли', 'скорость', 'кокс', 'кокаин', 'героин', 'герыч', 'опиум', 'морфин', 'метадон', 'амфетамин', 'мефедрон', 'меф', 'экстази', 'мдма', 'mdma', 'псилоцибин', 'грибы', 'мухомор', 'кетамин', 'кетамин', 'трамадол', 'трамал', 'колёса', 'феназепам', 'сироп', 'бутират', 'нюхать', 'нюхнуть', 'вмазаться', 'вмазать', 'уколоться', 'укол', 'ширнуться', 'ширево', 'доза', 'передоз', 'передозировка', 'ломка', 'абстинентный', 'синдром',
+    'narko', 'narkot', 'nark', 'kayf', 'torch', 'prihod', 'trip', 'lsd', 'kislota', 'marki', 'kolesa', 'tabli', 'fen', 'vint', 'mulka', 'zakladka', 'zakladki', 'klad', 'kladmen', 'trava', 'travka', 'shmal', 'ganjubas', 'marihuana', 'konoplya', 'anasha', 'plan', 'gashish', 'gash', 'boshki', 'shishki', 'spays', 'spaysy', 'sol', 'soli', 'skorost', 'koks', 'kain', 'geroin', 'gerich', 'opium', 'morfin', 'metadon', 'amfetamin', 'mefedron', 'mef', 'ekstazi', 'mdma', 'psilocibin', 'griby', 'muhomor', 'ketamin', 'tramadol', 'tramal', 'kolesa', 'fenazepam', 'sirop', 'butirat', 'nyuhat', 'nyuhnut', 'vmazatsya', 'vmazat', 'ukolotsya', 'ukol', 'shirnutsya', 'shirevo', 'doza', 'peredoz', 'peredozirovka', 'lomka', 'abstinentniy', 'sindrom',
 
-// Транслит (латиницей)
-'narko', 'narkot', 'nark', 'kayf', 'torch', 'prihod', 'trip', 'lsd', 'kislota', 'marki', 'kolesa', 'tabli', 'fen', 'vint', 'mulka', 'zakladka', 'zakladki', 'klad', 'kladmen', 'trava', 'travka', 'shmal', 'ganjubas', 'marihuana', 'konoplya', 'anasha', 'plan', 'gashish', 'gash', 'boshki', 'shishki', 'spays', 'spaysy', 'sol', 'soli', 'skorost', 'koks', 'kain', 'geroin', 'gerich', 'opium', 'morfin', 'metadon', 'amfetamin', 'mefedron', 'mef', 'ekstazi', 'mdma', 'psilocibin', 'griby', 'muhomor', 'ketamin', 'tramadol', 'tramal', 'kolesa', 'fenazepam', 'sirop', 'butirat', 'nyuhat', 'nyuhnut', 'vmazatsya', 'vmazat', 'ukolotsya', 'ukol', 'shirnutsya', 'shirevo', 'doza', 'peredoz', 'peredozirovka', 'lomka', 'abstinentniy', 'sindrom'
     // ================= АНГЛИЙСКИЙ МАТ (И ТРАНСЛИТ) =================
     'fuck', 'fucking', 'fucker', 'motherfucker', 'fuckface', 'fucktard', 'fuk', 'phuck',
     'shit', 'shitty', 'bullshit', 'horseshit', 'dipshit', 'sh1t',
@@ -92,7 +90,10 @@ const BAD_WORDS = [
     'suka', 'suka blyat', 'suchara', 'sushka',
     'mudak', 'mudilo', 'mudozvon',
     'tvar', 'tvari',
-    'debil', 'idiot', 'kretin', 'durak'
+    'debil', 'idiot', 'kretin', 'durak',
+
+    // ================= ССЫЛКИ И РЕКЛАМА =================
+    'http://', 'https://', 'www.', '.com', '.ru', '.net', '.org', '.info', '.biz', '.xyz', '.top', '.site', '.online', '.store', '.club'
 ];
 
 // Функция для очистки текста
@@ -102,8 +103,9 @@ function cleanText(text) {
     
     // Проходим по каждому плохому слову
     for (const word of BAD_WORDS) {
-        // 'gi' означает: g - глобально (все совпадения), i - без учета регистра
-        const regex = new RegExp(word, 'gi'); 
+        // Экранируем спецсимволы для регулярного выражения (например, точки в ссылках)
+        const escapedWord = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(escapedWord, 'gi'); 
         
         // Заменяем найденное слово на звездочки такой же длины
         cleaned = cleaned.replace(regex, '*'.repeat(word.length));

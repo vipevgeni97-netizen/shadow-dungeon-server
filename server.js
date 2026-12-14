@@ -13,7 +13,7 @@ const { registerAuctionIntents, startAuctionCleanup } = require('./auction.js');
 const { cleanText } = require('./badWords.js'); // ⚡ ПОДКЛЮЧАЕМ ФИЛЬТР
 
 // ⚡ МАССИВ АДМИНОВ (ВСТАВЬ СЮДА СВОЙ ID)
-const ADMIN_IDS = ['ID_1797164379928_840']; 
+const ADMIN_IDS = ['ID_1797226107055_530']; 
 
 const app = express();
 const server = http.createServer(app);

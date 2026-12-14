@@ -673,45 +673,62 @@ module.exports = function registerIntents(io, socket, ctx) {
 
   // ================= ИСПОЛЬЗОВАНИЕ ЗЕЛИЙ =================
   socket.on('intent:use_potion', async (data) => {
-    const charId = socket.data.charId; 
+    const charId = socket.data.charId;
     const S = players[charId];
     if (!S) return;
 
-    const potType = data.type; 
+    const potType = data.type;
     const now = Date.now();
-    const POT_CD_MS = 5000; 
+    const POT_CD_MS = 5000;
 
     if (now - (S.lastPot || 0) < POT_CD_MS) {
         const left = Math.ceil((POT_CD_MS - (now - S.lastPot)) / 1000);
         return socket.emit('toast', `⏳ Перезарядка зелья: ${left}с`);
     }
 
+    const st = calcStats(S);
+
     if (potType === 'hp') {
         if (!S.pot || S.pot.hp <= 0) return socket.emit('toast', '❌ Нет зелий HP!');
+        if (S.hp >= st.hpMax) return socket.emit('toast', '❌ Здоровье уже полное!');
         S.pot.hp--;
+        S.hp = Math.min(st.hpMax, S.hp + Math.floor(st.hpMax * 0.3));
     } else if (potType === 'mp') {
         if (!S.pot || S.pot.mp <= 0) return socket.emit('toast', '❌ Нет зелий MP!');
+        if (S.mp >= st.mpMax) return socket.emit('toast', '❌ Мана уже полная!');
         S.pot.mp--;
+        S.mp = Math.min(st.mpMax, S.mp + Math.floor(st.mpMax * 0.3));
     } else {
         return;
     }
 
-    const st = calcStats(S);
-    if (potType === 'hp') {
-        const heal = Math.floor(st.hpMax * 0.3); 
-        S.hp = Math.min(st.hpMax, S.hp + heal);
-    } else {
-        const heal = Math.floor(st.mpMax * 0.3);
-        S.mp = Math.min(st.mpMax, S.mp + heal);
-    }
+    S.lastPot = now;
 
-    S.lastPot = now; 
+    // ⚡ СИНХРОНИЗАЦИЯ С ГРУППОЙ (если игрок в подземелье)
+    for (const partyId in parties) {
+        const party = parties[partyId];
+        if (party.status !== 'in_progress') continue;
+        const member = party.members.find(m => m.id === charId);
+        if (!member) continue;
+        member.hp = S.hp;
+        member.maxHp = st.hpMax;
+        const cleanMembers = party.members.map(m => ({
+            id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl,
+            cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef
+        }));
+        io.to(partyId).emit('party_updated', {
+            id: party.id, leaderId: party.leaderId, leaderName: party.leaderName,
+            members: cleanMembers, status: party.status, dungeonId: party.dungeonId,
+            difficulty: party.difficulty, currentStage: party.currentStage, wave: party.wave,
+            enemies: party.enemies, bossPhase: party.bossPhase, bossTurn: party.bossTurn,
+            healBoss: party.healBoss
+        });
+        break;
+    }
 
     if (S.tutorial && S.tutorial.status === 'active' && !S.tutorial.ready) {
         const step = TUTORIAL_STEPS[S.tutorial.step];
-        if (step && step.id === 'potions') {
-            S.tutorial.ready = true;
-        }
+        if (step && step.id === 'potions') S.tutorial.ready = true;
     }
 
     await savePlayer(S);
@@ -765,6 +782,29 @@ module.exports = function registerIntents(io, socket, ctx) {
           toastMsg = '🔷 Вы выпили большое зелье (+50 MP)!';
       } else {
           return;
+      }
+
+      // ⚡ СИНХРОНИЗАЦИЯ HP С ГРУППОЙ
+      const st2 = calcStats(S);
+      for (const partyId in parties) {
+          const party = parties[partyId];
+          if (party.status !== 'in_progress') continue;
+          const member = party.members.find(m => m.id === charId);
+          if (!member) continue;
+          member.hp = S.hp;
+          member.maxHp = st2.hpMax;
+          const cleanMembers = party.members.map(m => ({
+              id: m.id, name: m.name, hp: m.hp, maxHp: m.maxHp, lvl: m.lvl,
+              cls: m.cls, race: m.race, dead: m.dead, buffAtk: m.buffAtk, buffDef: m.buffDef
+          }));
+          io.to(partyId).emit('party_updated', {
+              id: party.id, leaderId: party.leaderId, leaderName: party.leaderName,
+              members: cleanMembers, status: party.status, dungeonId: party.dungeonId,
+              difficulty: party.difficulty, currentStage: party.currentStage, wave: party.wave,
+              enemies: party.enemies, bossPhase: party.bossPhase, bossTurn: party.bossTurn,
+              healBoss: party.healBoss
+          });
+          break;
       }
 
       S.materials[potId]--;

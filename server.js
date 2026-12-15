@@ -605,35 +605,45 @@ function generateFinalLoot(party) {
 function distributeLootServer(party) {
     if (!party || !party.loot) return;
     if (party.lootTimer) clearTimeout(party.lootTimer);
-    const participants = party.lootParticipants || [];
-    const items = party.loot.items || [];
-    let results = {}; 
-    participants.forEach(id => results[id] = []);
 
+    const members = party.members || [];
+    const items = party.loot.items || [];
+    const results = {};
+    members.forEach(m => results[m.id] = []);
+
+    // ⚡ Каждый предмет из party.loot.items (сгенерирован вашим generateFinalLoot)
+    // случайно достаётся одному из участников группы.
+    // Кому-то может выпасть 2 вещи, кому-то 0 — как повезёт.
     items.forEach(item => {
-        if (participants.length === 0) return; 
-        const winnerId = participants[Math.floor(Math.random() * participants.length)];
-        results[winnerId].push(item);
+        if (members.length === 0) return;
+        const winner = members[Math.floor(Math.random() * members.length)];
+        results[winner.id].push(item);
     });
 
-    party.members.forEach(m => {
+    members.forEach(m => {
         const p = players[m.id];
+        const wonItems = results[m.id] || [];
+
         if (p) {
-            const wonItems = results[m.id] || [];
             wonItems.forEach(it => {
                 if (!p.inv) p.inv = [];
                 p.inv.push(it);
             });
-            if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
+            if (supabase) {
+                supabase.from('players').upsert({ char_id: m.id, data: p }).then();
+            }
         }
+
         const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-        if (s) s.emit('loot_distributed', { myItems: results[m.id] || [] });
+        if (s) {
+            if (p) safeEmit(s, 'player_state', publicState(p));
+            safeEmit(s, 'loot_distributed', { myItems: wonItems });
+        }
     });
 
     delete parties[party.id];
     if (supabase) supabase.from('active_parties').delete().eq('id', party.id).then();
 }
-
 // =====================================================================
 // ⚡ ХЕЛПЕРЫ УМЕНИЙ В ПОДЗЕМЬЕ
 // =====================================================================
@@ -1847,52 +1857,57 @@ function checkWaveCleared(party) {
            let lootData = { gold: 100, xp: 50, materials: { skull: 5 }, items: [] };
 try { lootData = generateFinalLoot(party); } catch (e) { console.log("❌ Ошибка лута:", e.message); }
 
-party.loot = lootData; party.lootParticipants = [];
-party.members.forEach(m => {
-    const p = players[m.id];
-    if (p) {
-        p.silver += lootData.gold; 
-        p.totalGold = (p.totalGold || 0) + lootData.gold;
+    party.loot = lootData;
 
-        // ⚡ ДОБАВЛЯЕМ УСТАНОВКУ КУЛДАУНА (один раз для этого блока)
-        const dungeonDef = DUNGEONS.find(d => d.id === party.dungeonId);
-        if (dungeonDef && dungeonDef.cd) {
-            if (!p.dungeonCd) p.dungeonCd = {};
-            p.dungeonCd[party.dungeonId] = Date.now() + dungeonDef.cd;
-        }
-        
-        for (let mat in lootData.materials) { 
-            const qty = Math.floor(lootData.materials[mat] / party.members.length); 
-            if (qty > 0) { 
-                if (!p.materials) p.materials = {}; 
-                p.materials[mat] = (p.materials[mat] || 0) + qty; 
-            } 
-        }
-        
-        if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
-        
-        const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-        if (s) safeEmit(s, 'player_state', publicState(p));
-    }
-});
-party.members.forEach(m => {
-                const p = players[m.id];
-                if (p && p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
-                    const step = TUTORIAL_STEPS[p.tutorial.step];
-                    if (step && step.id === 'dungeon') {
-                        p.tutorial.ready = true;
-                        // Сохраняем изменения и отправляем клиенту, чтобы плашка обновилась
-                        if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
-                        const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-                        if (s) safeEmit(s, 'player_state', publicState(p));
-                    }
+    party.members.forEach(m => {
+        const p = players[m.id];
+        if (p) {
+            p.silver += lootData.gold;
+            p.totalGold = (p.totalGold || 0) + lootData.gold;
+
+            // ⚡ Установка кулдауна подземелья
+            const dungeonDef = DUNGEONS.find(d => d.id === party.dungeonId);
+            if (dungeonDef && dungeonDef.cd) {
+                if (!p.dungeonCd) p.dungeonCd = {};
+                p.dungeonCd[party.dungeonId] = Date.now() + dungeonDef.cd;
+            }
+
+            for (let mat in lootData.materials) {
+                const qty = Math.floor(lootData.materials[mat] / party.members.length);
+                if (qty > 0) {
+                    if (!p.materials) p.materials = {};
+                    p.materials[mat] = (p.materials[mat] || 0) + qty;
                 }
-            });
+            }
 
-            broadcastToParty(party, 'dungeon_finished', { loot: lootData });
-            party.lootTimer = setTimeout(() => { distributeLootServer(party); }, 30000);
-            return;
+            if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
+
+            const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
+            if (s) safeEmit(s, 'player_state', publicState(p));
         }
+    });
+
+    party.members.forEach(m => {
+        const p = players[m.id];
+        if (p && p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
+            const step = TUTORIAL_STEPS[p.tutorial.step];
+            if (step && step.id === 'dungeon') {
+                p.tutorial.ready = true;
+                if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
+                const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
+                if (s) safeEmit(s, 'player_state', publicState(p));
+            }
+        }
+    });
+
+    // Сообщаем клиентам, что подземелье завершено (для показа окна итогов)
+    broadcastToParty(party, 'dungeon_finished', { loot: lootData });
+
+    // ⚡ Сразу делим вещи случайно между всеми участниками без кнопки
+    distributeLootServer(party);
+
+    return;
+}
 
         party.wave++;
         if (party.wave >= (d.waves ? d.waves.length : 0)) spawnBoss(party);

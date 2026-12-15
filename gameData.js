@@ -27,7 +27,7 @@ const CLASSES = {
         {id:'m_meteor',name:'Метеор',icon:'☄️',mult:2.5,cost:40,aoe:true,reqLvl:10,cd:20}
     ]},
     priest:{name:'Жрец',icon:'✨',desc:'Лечит и бьёт светом.',hp:1.1,mp:1.3,atk:.95,def:1.1,crit:.06, skills:[
-        {id:'heal',name:'Исцеление',icon:'💚',heal:.0.07,cost:3,reqLvl:1},
+        {id:'heal',name:'Исцеление',icon:'💚',heal:0.07,cost:3,reqLvl:1},
         {id:'smite',name:'Кара',icon:'⚡',mult:1.8,cost:12,reqLvl:3},
         {id:'p_curse',name:'Проклятие',icon:'💀',type:'dot',mult:0.8,duration:3,cost:15,reqLvl:8,cd:15},
         {id:'p_massheal',name:'Массовый хил',icon:'✨',type:'massheal',heal:.25,cost:25,reqLvl:10,cd:25}

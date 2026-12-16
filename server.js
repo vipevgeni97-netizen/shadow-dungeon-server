@@ -10,9 +10,8 @@ const registerIntents = require('./intents.js');
 const { publicState } = require('./playerState.js');
 const rateLimit = require('./rateLimit.js');
 const { registerAuctionIntents, startAuctionCleanup } = require('./auction.js');
-const { cleanText } = require('./badWords.js'); // ⚡ ПОДКЛЮЧАЕМ ФИЛЬТР
+const { cleanText } = require('./badWords.js');
 
-// ⚡ МАССИВ АДМИНОВ (ВСТАВЬ СЮДА СВОЙ ID)
 const ADMIN_IDS = ['ID_1797226107055_530', 'ID_1797164379928_840']; 
 
 const app = express();
@@ -31,12 +30,8 @@ const players = {};
 const activeCrafts = {}; 
 const activeWorkshop = {}; 
 const auctionLots = {}; 
-const supportChats = {}; // ⚡ Хранилище для тикетов поддержки
+const supportChats = {};
 
-// ⚡ ИСПРАВЛЕНО: обычный JSON.stringify корректно сериализует общие ссылки (DAG),
-// а WeakSet-фолбэк применяем ТОЛЬКО если реально поймали цикл.
-// Раньше общие ссылки (например, один и тот же массив предметов в myItems и summary)
-// превращались в строку "[Circular]" и окно итогов показывало «Ничего не выпало».
 function safeEmit(target, event, data) {
     try {
         let clean;
@@ -194,7 +189,6 @@ function spawnWorldBoss() {
     worldBossEndTimer = setTimeout(() => endWorldBoss(false), WB_LIFETIME_MS);
 }
 
-// ⚡ Бонусный урон по боссу (эффекты сетов): снижает HP И засчитывается игроку в таблицу урона
 function wbBonusDamage(charId, amount) {
     if (!worldBoss.active || !amount || amount <= 0) return 0;
     worldBoss.hp = Math.max(0, worldBoss.hp - amount);
@@ -254,7 +248,6 @@ function wbTick() {
     if (s) safeEmit(s, 'player_state', publicState(target));
 }
 
-// ⚡ ФУНКЦИЯ СОЗДАНИЯ ШКАТУЛКИ
 function createChest(tier, name, icon, img) {
     return {
         id: Date.now() + Math.random(),
@@ -269,7 +262,6 @@ function createChest(tier, name, icon, img) {
     };
 }
 
-// ⚡ ФУНКЦИЯ ВЫДАЧИ ШКАТУЛКИ (с проверкой на переполнение)
 function giveBossChest(player, tier, name, icon, img) {
     if (!player.inv) player.inv = [];
     const chest = createChest(tier, name, icon, img);
@@ -291,7 +283,6 @@ function giveBossChest(player, tier, name, icon, img) {
     }
 }
 
-// ⚡ Загрузка игрока (из памяти или из БД, если он не в сети и не загружен)
 async function wbLoadPlayer(pid) {
     let pl = players[pid];
     if (!pl && supabase) {
@@ -303,12 +294,6 @@ async function wbLoadPlayer(pid) {
     return pl;
 }
 
-// ⚡ НАГРАДЫ ЗА МИРОВОГО БОССА
-// Выдаются ВСЕМ, кто нанёс урон, независимо от того, убит босс или ушёл по таймеру,
-// и независимо от того, остался ли игрок в бою (вышел / погиб / отключился).
-//  • Серебряная шкатулка — любой, кто ударил хоть раз
-//  • Золотая шкатулка    — топ-5 по урону (даже если босс ушёл)
-//  • Мифриловая шкатулка — последний удар (только при победе)
 async function wbGiveRewards(victory, damageStats, lastHitCharId) {
     const sortedDamage = Object.entries(damageStats)
         .filter(([pid, dmg]) => dmg > 0)
@@ -334,7 +319,7 @@ async function wbGiveRewards(victory, damageStats, lastHitCharId) {
             gotLoot.push('Золотая шкатулка');
         }
 
-        await savePlayer(pl); // сохраняет в БД и шлёт player_state, если игрок онлайн
+        await savePlayer(pl);
 
         const s = wbSocketOf(pid);
         if (s) {
@@ -357,8 +342,6 @@ function endWorldBoss(victory) {
     if (worldBossEndTimer) { clearTimeout(worldBossEndTimer); worldBossEndTimer = null; }
     
     const fighters = [...worldBoss.playersInFight];
-
-    // Снимок урона ДО любых сбросов (награды выдаются асинхронно)
     const damageSnapshot = { ...worldBoss.damageStats };
     const lastHit = worldBoss.lastHitCharId;
 
@@ -390,7 +373,6 @@ function wbGetFighter(socket) {
     return p;
 }
 
-// ⚡ УНИВЕРСАЛЬНАЯ ФУНКЦИЯ УРОНА ОТ УМЕНИЯ (БЕЗ ТРАТЫ ЗАРЯДОВ)
 function wbDealSkillDamage(charId, p, dmg, isCrit, skillName) {
     worldBoss.hp = Math.max(0, worldBoss.hp - dmg);
     worldBoss.damageStats[charId] = (worldBoss.damageStats[charId] || 0) + dmg;
@@ -407,7 +389,6 @@ function wbDealSkillDamage(charId, p, dmg, isCrit, skillName) {
     }
 }
 
-// ⚡ УНИВЕРСАЛЬНАЯ ФУНКЦИЯ УРОНА ОТ ОБЫЧНОЙ АТАКИ (ТРАТИТ ЗАРЯДЫ)
 function wbDealBasicDamage(charId, p, dmg, isCrit) {
     let sendState = false;
     
@@ -459,12 +440,11 @@ function wbDealBasicDamage(charId, p, dmg, isCrit) {
     });
 
     if (worldBoss.hp <= 0) {
-        worldBoss.lastHitCharId = charId; // ⚡ Запоминаем последний удар
+        worldBoss.lastHitCharId = charId;
         endWorldBoss(true);
     }
 }
 
-// ⚡ УМЕНИЯ ПРОТИВ МИРОВОГО БОССА (вызывается и из world_boss_skill_hit, и из intent:use_skill с isWorldBoss)
 function wbUseSkill(socket, skillId) {
     const p = wbGetFighter(socket);
     if (!p) return;
@@ -529,7 +509,6 @@ function wbUseSkill(socket, skillId) {
         totalDmg += d;
     }
 
-    // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (Босс)
     if (p.equip) {
         if (getSetBonus(p.equip, 'Тёмный').bonus > 0) { p.shadowBuff = true; socket.emit('system_msg', { text: `🌑 ${p.name} слился с тенью!` }); }
         if (getSetBonus(p.equip, 'Светлый').bonus > 0) { p.lightShieldActive = true; p.lightShieldBonus = getSetBonus(p.equip, 'Светлый').bonus; socket.emit('system_msg', { text: `☀️ ${p.name} окутан светом!` }); }
@@ -541,7 +520,6 @@ function wbUseSkill(socket, skillId) {
             socket.emit('system_msg', { text: `❄️ ${p.name} призвал Ледяного Голема!` });
         }
         
-        // ⚡ БЛАГОСЛОВЛЕННЫЙ СЕТ (стакается)
         const blessedBonus = getSetBonus(p.equip, 'Благословенный').bonus;
         if (blessedBonus > 0) {
             if (!p.blessedStacks) p.blessedStacks = 0;
@@ -611,9 +589,6 @@ function generateFinalLoot(party) {
     return { gold, xp, materials, items };
 }
 
-// ⚡ ИСПРАВЛЕНО: теперь myItems и summary.items — независимые копии массивов,
-// и даже старый safeEmit не превратит их в "[Circular]". С новым safeEmit это уже не нужно,
-// но оставляем как страховку на будущее.
 function distributeLootServer(party) {
     if (!party || !party.loot) return;
     if (party.lootTimer) clearTimeout(party.lootTimer);
@@ -625,16 +600,12 @@ function distributeLootServer(party) {
     const results = {};
     members.forEach(m => results[m.id] = []);
 
-    // ⚡ Каждый предмет из party.loot.items (сгенерирован generateFinalLoot)
-    // случайно достаётся одному из участников группы.
-    // Кому-то может выпасть 2 вещи, кому-то 0 — как повезёт.
     items.forEach(item => {
         if (members.length === 0) return;
         const winner = members[Math.floor(Math.random() * members.length)];
         results[winner.id].push(item);
     });
 
-    // ⚡ Материалы, которые получил каждый участник (для окна итогов)
     const memCount = members.length || 1;
     const matsEach = {};
     const lootMats = party.loot.materials || {};
@@ -643,7 +614,6 @@ function distributeLootServer(party) {
         if (q > 0) matsEach[mat] = q;
     }
 
-    // ⚡ Сводка «кому что выпало» — с независимыми копиями массивов
     const summary = members.map(m => ({
         id: m.id, name: m.name, cls: m.cls, lvl: m.lvl,
         items: (results[m.id] || []).map(cloneItem)
@@ -659,7 +629,6 @@ function distributeLootServer(party) {
             wonItems.forEach(it => {
                 if (!p.inv) p.inv = [];
                 if (p.inv.length >= (p.invMax || 20)) {
-                    // Рюкзак полон — предмет не пропадает, а уходит на почту
                     if (!p.mailbox) p.mailbox = [];
                     p.mailbox.push({
                         id: Date.now() + Math.random(),
@@ -698,16 +667,12 @@ function distributeLootServer(party) {
     if (supabase) supabase.from('active_parties').delete().eq('id', party.id).then();
 }
 
-// =====================================================================
-// ⚡ ХЕЛПЕРЫ УМЕНИЙ В ПОДЗЕМЬЕ
-// =====================================================================
 const BUFF_VALUES = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
 
 function findSocket(charId) {
     return Array.from(io.sockets.sockets.values()).find(x => x.data.charId === charId);
 }
 
-// Значение баффа участника группы с учётом срока действия ('atk' | 'def')
 function getBuff(member, type) {
     if (!member) return 0;
     const key = type === 'atk' ? 'buffAtk' : 'buffDef';
@@ -717,7 +682,6 @@ function getBuff(member, type) {
     return member[key];
 }
 
-// Лечит участника группы, синхронизирует players[] и шлёт ему player_state. Возвращает реально вылеченное
 function healMember(member, amount) {
     const p = players[member.id];
     const maxHp = p ? calcStats(p).hpMax : (member.maxHp || 100);
@@ -742,7 +706,6 @@ function rollSkillDamage(atk, mult, hits, critChance, def) {
     return { dmg: total, crit };
 }
 
-// Урон умением по врагу + стаки + награда за убийство
 function hitEnemyBySkill(party, enemy, dmg, crit, attacker, p, sk, socket) {
     enemy.hp = Math.max(0, enemy.hp - dmg);
 
@@ -771,7 +734,7 @@ function hitEnemyBySkill(party, enemy, dmg, crit, attacker, p, sk, socket) {
 io.on('connection', (socket) => {
 
     socket.use((packet, next) => {
-        if (socket.data.banned) return; // ⚡ забаненный игрок: все пакеты игнорируются
+        if (socket.data.banned) return;
         const name = packet[0];
         if (name === 'set_char_id' || name === 'load_player') return next();
         if (name.startsWith('auction:') || name === 'get_chat_history' || name === 'send_chat_message') return next();
@@ -791,7 +754,6 @@ io.on('connection', (socket) => {
         players, savePlayer, supabase, auctionLots, publicState
     });
 
-    // ⚡ ПОДКЛЮЧАЕМ АДМИНКУ
     registerAdminIntents(io, socket, {
         players, savePlayer, supabase, parties, ADMIN_IDS, loadPlayer: wbLoadPlayer
     });
@@ -799,7 +761,6 @@ io.on('connection', (socket) => {
     socket.on('set_char_id', async (charId) => { 
         socket.data.charId = charId; 
 
-        // ⚡ ПРОВЕРКА БАНА (в том числе для оффлайн-профилей из БД)
         if (charId) {
             const banCheck = await wbLoadPlayer(charId);
             if (banCheck && banCheck.isBanned) {
@@ -809,7 +770,6 @@ io.on('connection', (socket) => {
                 return;
             }
         }
-        // ⚡ СООБЩАЕМ КЛИЕНТУ, АДМИН ЛИ ОН (клиент показывает кнопки модерации)
         socket.emit('admin_status', ADMIN_IDS.includes(charId));
 
         for (const pId in parties) {
@@ -847,16 +807,12 @@ io.on('connection', (socket) => {
     });
     
     socket.on('get_chat_history', async (channel) => {
-        // ⚡ ЧАТЫ ПОДДЕРЖКИ
         if (channel.startsWith('support_')) {
             const targetId = channel.replace('support_', '');
             const isAdmin = ADMIN_IDS.includes(socket.data.charId);
             const isOwner = socket.data.charId === targetId;
-            
-            // Защита: обычный игрок может смотреть только свой чат
             if (!isAdmin && !isOwner) return;
-
-            socket.join(channel); // Подписываем на обновления в реальном времени
+            socket.join(channel);
             return socket.emit('chat_history', { channel, messages: supportChats[targetId]?.messages || [] });
         }
 
@@ -888,16 +844,13 @@ io.on('connection', (socket) => {
         const p = players[charId];
         if (!p || !text || !text.trim()) return;
 
-        // ⚡ МУТ: заглушенный игрок не может писать ни в один чат
         if (p.isMuted) return socket.emit('toast', '🔇 Вам запрещено писать в чат.');
 
-        // ⚡ ОТПРАВКА В ПОДДЕРЖКУ
         if (channel.startsWith('support_')) {
             const targetId = channel.replace('support_', '');
             const isAdmin = ADMIN_IDS.includes(charId);
             const isOwner = charId === targetId;
-
-            if (!isAdmin && !isOwner) return; // Защита
+            if (!isAdmin && !isOwner) return;
 
             const cleanMsg = cleanText(text.trim());
             const msg = { 
@@ -913,21 +866,19 @@ io.on('connection', (socket) => {
             }
             supportChats[targetId].messages.push(msg);
             supportChats[targetId].lastUpdate = Date.now();
-            if (isOwner) supportChats[targetId].name = p.name; // Обновляем имя на актуальное
+            if (isOwner) supportChats[targetId].name = p.name;
 
             io.to(channel).emit('new_chat_message', msg);
 
-            // Если пишет игрок — уведомляем всех админов онлайн
             if (!isAdmin) {
                 ADMIN_IDS.forEach(adminId => {
                     const adminSocket = Array.from(io.sockets.sockets.values()).find(s => s.data.charId === adminId);
                     if (adminSocket) adminSocket.emit('new_support_ticket', { charId: targetId, name: p.name });
                 });
             }
-            return; // Выходим, чтобы не списывать серебро/черепа
+            return;
         }
 
-        // ⚡ АНТИСПАМ ДЛЯ ЧАТОВ (Таверна и Аукцион)
         if (channel === 'tavern' || channel === 'auction') {
             const now = Date.now();
             const ONE_MINUTE = 60 * 1000;
@@ -935,19 +886,15 @@ io.on('connection', (socket) => {
             if (!p.lastChatTimes) p.lastChatTimes = {};
             if (!p.lastChatTimes[channel]) p.lastChatTimes[channel] = [];
 
-            // Очищаем старые записи (старше 1 минуты)
             p.lastChatTimes[channel] = p.lastChatTimes[channel].filter(time => now - time < ONE_MINUTE);
 
-            // Если уже 2 сообщения за минуту — блокируем
             if (p.lastChatTimes[channel].length >= 2) {
                 const waitTime = Math.ceil((ONE_MINUTE - (now - p.lastChatTimes[channel][0])) / 1000);
                 return socket.emit('toast', `⏳ Не так быстро! Подождите ${waitTime} сек. (Лимит: 2 сообщения/мин)`);
             }
 
-            // Добавляем текущее время в историю
             p.lastChatTimes[channel].push(now);
         }
-        
 
         if (channel === 'tavern') {
             if (!p.materials) p.materials = {};
@@ -956,11 +903,9 @@ io.on('connection', (socket) => {
             if (p.silver < 5) return socket.emit('toast', '❌ Недостаточно серебра!');
         }
 
-        // ⚡ ОЧИЩАЕМ ТЕКСТ ОТ МАТА
         const cleanMsgText = cleanText(text.trim());
         const row = { sender_name: p.name, text: cleanMsgText, channel: channel };
 
-        // ⚡ У каждого сообщения есть id — по нему администратор может его удалить
         let msgId = 'm_' + Date.now() + '_' + Math.floor(Math.random() * 1000000);
         if (supabase && !channel.startsWith('party_')) {
             const { data: inserted, error } = await supabase.from('tavern_messages').insert([row]).select('id').single();
@@ -1030,7 +975,6 @@ io.on('connection', (socket) => {
     });
 
     socket.on('attack_world_boss', () => {
-        // ⚡ АНТИКЛИКЕР: не более 10 атак в секунду
         const now = Date.now();
         if (!socket.data.lastBossAttack) socket.data.lastBossAttack = 0;
         if (now - socket.data.lastBossAttack < 100) return;
@@ -1045,8 +989,6 @@ io.on('connection', (socket) => {
         const isCrit = Math.random() < st.crit;
         if (isCrit) dmg = Math.floor(dmg * 1.7);
         
-        // Эффекты сетов (тень, кровь, гроза, голем) обрабатываются внутри wbDealBasicDamage
-
         wbDealBasicDamage(charId, p, dmg, isCrit);
     });
 
@@ -1193,7 +1135,6 @@ io.on('connection', (socket) => {
         socket.emit('workshop_canceled');
     });
 
-    // ⚡ ЗАПРОС СПИСКА ТИКЕТОВ (ТОЛЬКО ДЛЯ АДМИНОВ)
     socket.on('get_support_tickets', () => {
         if (!ADMIN_IDS.includes(socket.data.charId)) return;
         const tickets = Object.entries(supportChats).map(([id, data]) => ({
@@ -1268,7 +1209,6 @@ io.on('connection', (socket) => {
         broadcastToParty(party, 'party_updated', party);
         if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
 
-        // ⚡ ПРОВЕРКА ОБУЧЕНИЯ ДЛЯ ВСТУПЛЕНИЯ
         if (p && p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
             const step = TUTORIAL_STEPS[p.tutorial.step];
             if (step && step.id === 'party') {
@@ -1339,7 +1279,6 @@ io.on('connection', (socket) => {
         socket.join(partyId);
         if (supabase) supabase.from('active_parties').upsert({ id: partyId, data: parties[partyId] }).then();
         
-        // ⚡ ДОБАВЛЯЕМ ПРОВЕРКУ ОБУЧЕНИЯ
         const p = players[data.charId];
         if (p && p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
             const step = TUTORIAL_STEPS[p.tutorial.step];
@@ -1368,7 +1307,6 @@ io.on('connection', (socket) => {
             safeEmit(socket, 'join_success', party);
             if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
 
-            // ⚡ ПРОВЕРКА ОБУЧЕНИЯ ДЛЯ ВСТУПЛЕНИЯ
             const p = players[data.charId];
             if (p && p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
                 const step = TUTORIAL_STEPS[p.tutorial.step];
@@ -1394,17 +1332,32 @@ io.on('connection', (socket) => {
            
         if (data.isBounty && data.quest) {
             const q = data.quest;
+            // ⚡ Для hunt-заказов прогресс начинается с 0, мобы спавнятся по одному
+            const need = q.need || 1;
+            const progress = q.progress || 0;
+            const mkMob = () => ({
+                id: Date.now() + Math.random(),
+                name: q.m.n, icon: q.m.i,
+                hp: 200 + (p.lvl * 50), maxHp: 200 + (p.lvl * 50),
+                atk: 15 + (p.lvl * 5), def: 2 + p.lvl,
+                lvl: p.lvl + 1, dead: false, boss: true,
+                gold: q.gold, xp: q.xp, count: 1,
+                _bountyMob: true
+            });
+
             parties[partyId] = {
                 id: partyId, leaderId: p.charId, leaderName: p.name,
                 members: [{ id: p.charId, socketId: socket.id, name: p.name, hp: p.hp, maxHp: st.hpMax, lvl: p.lvl, cls: p.cls, race: p.race, stats: p.stats || {}, equip: p.equip || {}, offline: false, dead: false }],
                 status: 'in_progress', dungeonId: 0, difficulty: 'bronze', currentStage: 0, wave: 0, 
-                enemies: [{ id: Date.now() + Math.random(), name: q.m.n, icon: q.m.i, hp: 200 + (p.lvl * 50), maxHp: 200 + (p.lvl * 50), atk: 15 + (p.lvl * 5), def: 2 + p.lvl, lvl: p.lvl + 1, dead: false, boss: true, gold: q.gold, xp: q.xp, count: 1 }], 
-                bossPhase: true, bossTurn: 0, healBoss: false, lootParticipants: [], isBounty: true, bountyQuest: q, chatHistory: [] 
+                enemies: [mkMob()], 
+                bossPhase: true, bossTurn: 0, healBoss: false, lootParticipants: [],
+                isBounty: true, bountyQuest: { ...q, need, progress }, bountyNeed: need,
+                chatHistory: [] 
             };
             const party = parties[partyId];
             party.dungeonData = { name: 'Заказ: ' + q.m.n, icon: q.m.i, id: 0 };
             socket.join(partyId);
-            safeEmit(socket, 'bounty_started', { battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name } });
+            safeEmit(socket, 'bounty_started', { battleState: { foes: party.enemies, partyMembers: party.members, dungeonName: party.dungeonData.name, progress: party.bountyQuest.progress, need: party.bountyNeed } });
             startEnemyTurnLoop(partyId); startRegenLoop(partyId);
             return;
         }
@@ -1454,7 +1407,6 @@ io.on('connection', (socket) => {
     socket.on('player_attack', (data) => {
         const charId = socket.data.charId || data.charId;
         
-        // ⚡ АНТИКЛИКЕР: не более 10 атак в секунду
         const now = Date.now();
         if (!socket.data.lastAttack) socket.data.lastAttack = 0;
         if (now - socket.data.lastAttack < 100) return;
@@ -1478,7 +1430,6 @@ io.on('connection', (socket) => {
         const p = players[charId]; if (!p) return;
         let atkValue = applyFatigue(p); 
         let critValue = calcStats(p).crit;
-        // ⚡ бафф атаки от умений уже входит в calcStats(p) через p.buffs (applyFatigue использует calcStats)
 
         let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
         let enemyDef = enemy.def || 0;
@@ -1487,7 +1438,6 @@ io.on('connection', (socket) => {
         const isCrit = Math.random() < critValue; 
         if (isCrit) dmg = Math.floor(dmg * 1.7);
 
-        // ⚡ Сет Тени
         if (attacker.shadowBuff) {
             const shadowSet = getSetBonus(p.equip, 'Тёмный');
             if (shadowSet.bonus > 0) {
@@ -1500,7 +1450,6 @@ io.on('connection', (socket) => {
 
         enemy.hp = Math.max(0, enemy.hp - dmg);
         
-        // ⚡ Сет Крови
         const bloodSet = getSetBonus(p.equip, 'Кровавый');
         if (bloodSet.bonus > 0) {
             const healAmt = Math.floor(dmg * bloodSet.bonus);
@@ -1512,7 +1461,6 @@ io.on('connection', (socket) => {
             if (s) safeEmit(s, 'player_state', publicState(p));
         }
 
-        // ⚡ Сет Грозы
         if (attacker.stormChargeActive) {
             attacker.stormChargeActive = false;
             p.stormChargeActive = false;
@@ -1523,7 +1471,6 @@ io.on('connection', (socket) => {
             if (s) safeEmit(s, 'player_state', publicState(p));
         }
 
-        // ⚡ Сет Льда (Голем)
         if (attacker.iceGolem && !attacker.iceGolem.dead) {
             const gDmg = Math.max(1, Math.round(attacker.iceGolem.atk * (0.8 + Math.random() * 0.4) - (enemy.def || 0) * 0.3));
             enemy.hp = Math.max(0, enemy.hp - gDmg);
@@ -1566,16 +1513,10 @@ io.on('connection', (socket) => {
         checkWaveCleared(party);
     });
 
-    // =====================================================================
-    // ⚡ УМЕНИЯ В ПОДЗЕМЬЕ (хил по выбору, бафф всей группе, корректная мана)
-    // =====================================================================
     const handleSkillUse = async (data) => { 
         data = data || {};
 
-        // Игрок в разломе — умения обрабатывает intents.js (handleRiftSkill)
         if (socket.data.inRift) return;
-
-        // Умения против мирового босса идут своим путём
         if (data.isWorldBoss) return wbUseSkill(socket, data.skillId);
 
         const charId = socket.data.charId || data.charId;
@@ -1596,7 +1537,6 @@ io.on('connection', (socket) => {
         const classData = CLASSES[attacker.cls]; if (!classData) return;
         const sk = classData.skills.find(s => s.id === data.skillId); if (!sk) return;
 
-        // ---------- проверки (ничего не списываем) ----------
         if (sk.reqLvl && p.lvl < sk.reqLvl) return socket.emit('toast', `❌ Нужен ${sk.reqLvl} уровень!`);
         if (!p.skillCooldowns) p.skillCooldowns = {};
         if (p.skillCooldowns[sk.id] > Date.now()) return socket.emit('toast', '⏳ Перезарядка!');
@@ -1611,7 +1551,6 @@ io.on('connection', (socket) => {
         const isBuff = sk.type === 'buff';
         const isAoe = sk.type === 'aoe' || sk.aoe === true;
 
-        // цель определяем ДО списания маны
         let healTarget = null, enemy = null;
         if (isHeal && !isMassHeal) {
             healTarget = data.targetAllyId
@@ -1625,13 +1564,11 @@ io.on('connection', (socket) => {
             if (!enemy) return;
         }
 
-        // ---------- оплата и кулдаун ----------
         p.mp -= sk.cost;
         if (isBuff) p.skillCooldowns[sk.id] = Date.now() + 80000;
         else if (sk.cd) p.skillCooldowns[sk.id] = Date.now() + sk.cd * 1000;
         else p.skillCooldowns[sk.id] = Date.now() + 5000;
 
-        // ---------- ХИЛ ----------
         if (isHeal) {
             const healAmount = Math.floor(st.hpMax * healPct);
             if (isMassHeal) {
@@ -1642,59 +1579,57 @@ io.on('connection', (socket) => {
                 const who = healTarget.id === attacker.id ? 'себя' : healTarget.name;
                 broadcastToParty(party, 'system_msg', { text: `💚 ${attacker.name} исцелил ${who} на ${healed} HP!` });
             }
-            await savePlayer(p);               // мана -> БД + player_state кастеру
+            await savePlayer(p);
             broadcastToParty(party, 'party_updated', party);
             return;
         }
 
-        // ---------- БАФФ (всей группе) ----------
-if (isBuff) {
-    const val = (sk.buff === 'hp')
-        ? ((sk.val || 200) + (lv - 1) * 50)
-        : (BUFF_VALUES[lv] || sk.val || 30);
-    const end = Date.now() + (10 + lv * 5) * 1000;
+        if (isBuff) {
+            const val = (sk.buff === 'hp')
+                ? ((sk.val || 200) + (lv - 1) * 50)
+                : (BUFF_VALUES[lv] || sk.val || 30);
+            const end = Date.now() + (10 + lv * 5) * 1000;
 
-    party.members.forEach(m => {
-        if (m.dead) return;
-        const pl = players[m.id];
-        if (!pl) return;
+            party.members.forEach(m => {
+                if (m.dead) return;
+                const pl = players[m.id];
+                if (!pl) return;
 
-        const oldMaxHp = calcStats(pl).hpMax;
+                const oldMaxHp = calcStats(pl).hpMax;
 
-        if (!pl.buffs) pl.buffs = {};
-        pl.buffs[sk.buff] = val;
-        pl.buffs[sk.buff + 'Time'] = end;
+                if (!pl.buffs) pl.buffs = {};
+                pl.buffs[sk.buff] = val;
+                pl.buffs[sk.buff + 'Time'] = end;
 
-        // ⚡ HP-бафф: увеличиваем максимум и текущее HP на прирост
-        if (sk.buff === 'hp') {
-            const newMaxHp = calcStats(pl).hpMax;
-            const delta = newMaxHp - oldMaxHp;
-            m.maxHp = newMaxHp;
-            m.buffHp = val;
-            m.buffHpEnd = end;
-            if (delta > 0) {
-                m.hp = Math.min(newMaxHp, (Number(m.hp) || 0) + delta);
-                pl.hp = m.hp;
-            }
+                if (sk.buff === 'hp') {
+                    const newMaxHp = calcStats(pl).hpMax;
+                    const delta = newMaxHp - oldMaxHp;
+                    m.maxHp = newMaxHp;
+                    m.buffHp = val;
+                    m.buffHpEnd = end;
+                    if (delta > 0) {
+                        m.hp = Math.min(newMaxHp, (Number(m.hp) || 0) + delta);
+                        pl.hp = m.hp;
+                    }
+                }
+                if (sk.buff === 'atk') { m.buffAtk = val; m.buffAtkEnd = end; }
+                if (sk.buff === 'def') { m.buffDef = val; m.buffDefEnd = end; }
+
+                if (m.id !== charId) {
+                    const ms = findSocket(m.id);
+                    if (ms) safeEmit(ms, 'player_state', publicState(pl));
+                    if (supabase) supabase.from('players').upsert({ char_id: pl.charId, data: pl }).then();
+                }
+            });
+
+            broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} накладывает на всю группу: ${sk.name}!` });
+            await savePlayer(p);
+            broadcastToParty(party, 'party_updated', party);
+            return;
         }
-        if (sk.buff === 'atk') { m.buffAtk = val; m.buffAtkEnd = end; }
-        if (sk.buff === 'def') { m.buffDef = val; m.buffDefEnd = end; }
 
-        if (m.id !== charId) {
-            const ms = findSocket(m.id);
-            if (ms) safeEmit(ms, 'player_state', publicState(pl));
-            if (supabase) supabase.from('players').upsert({ char_id: pl.charId, data: pl }).then();
-        }
-    });
+        const atkNow = st.atk;
 
-    broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} накладывает на всю группу: ${sk.name}!` });
-    await savePlayer(p);
-    broadcastToParty(party, 'party_updated', party);
-    return;
-}
-        const atkNow = st.atk; // бафф атаки уже входит в calcStats(p) через p.buffs
-
-        // ---------- AOE ----------
         if (isAoe) {
             broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} использует ${sk.icon || ''} ${sk.name} по всем врагам!` });
             party.enemies.filter(e => e.hp > 0).forEach(e => {
@@ -1702,18 +1637,15 @@ if (isBuff) {
                 hitEnemyBySkill(party, e, r.dmg, r.crit, attacker, p, sk, socket);
             });
         }
-        // ---------- DOT ----------
         else if (sk.type === 'dot') {
             enemy.dot = { dmg: Math.round(atkNow * mult), turns: sk.duration || 3, name: sk.name };
             broadcastToParty(party, 'system_msg', { text: `💀 ${attacker.name} проклял ${enemy.name} умением «${sk.name}»!` });
         }
-        // ---------- ОДИНОЧНЫЙ УРОН ----------
         else {
             const r = rollSkillDamage(atkNow, mult, sk.hits || 1, st.crit, enemy.def || 0);
             hitEnemyBySkill(party, enemy, r.dmg, r.crit, attacker, p, sk, socket);
         }
 
-        // ⚡ ВЫДАЕМ ЗАРЯДЫ СЕТОВ ПОСЛЕ УМЕНИЯ (для любого атакующего умения)
         const shadowBonus = getSetBonus(p.equip, 'Тёмный').bonus;
         if (shadowBonus > 0) { attacker.shadowBuff = true; p.shadowBuff = true; broadcastToParty(party, 'system_msg', { text: `🌑 ${attacker.name} слился с тенью!` }); }
         const lightBonus = getSetBonus(p.equip, 'Светлый').bonus;
@@ -1730,7 +1662,6 @@ if (isBuff) {
             broadcastToParty(party, 'system_msg', { text: `❄️ ${attacker.name} призвал Ледяного Голема!` });
         }
         
-        // ⚡ БЛАГОСЛОВЛЕННЫЙ СЕТ
         const blessedBonus = getSetBonus(p.equip, 'Благословенный').bonus;
         if (blessedBonus > 0) {
             if (!p.blessedStacks) p.blessedStacks = 0;
@@ -1740,13 +1671,12 @@ if (isBuff) {
             broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} получает +10% к атаке (стак ${p.blessedStacks})!` });
         }
 
-        await savePlayer(p); // мана, награды, заряды сетов -> БД + player_state кастеру
+        await savePlayer(p);
         broadcastToParty(party, 'party_updated', party);
         checkBossPhase(party, enemy || party.enemies[0]);
         checkWaveCleared(party);
     };
 
-    // ВАЖНО: в intents.js обработчик intent:use_skill / use_skill удалён, иначе умение выполнялось бы дважды
     socket.on('intent:use_skill', handleSkillUse);
     socket.on('use_skill', handleSkillUse);
 
@@ -1925,12 +1855,50 @@ function checkWaveCleared(party) {
                 return;
             }
 
+            // ⚡ ЗАКАЗЫ (BOUNTY): поочередный спавн мобов
             if (party.isBounty && party.bountyQuest) {
-                const q = party.bountyQuest, p = players[party.leaderId];
+                const q = party.bountyQuest;
+                // Увеличиваем прогресс заказа
+                q.progress = (q.progress || 0) + 1;
+
+                // Если ещё не все мобы убиты — спавним следующего
+                if (q.progress < (q.need || 1)) {
+                    const pLdr = players[party.leaderId];
+                    const lvl = pLdr ? pLdr.lvl : 1;
+                    party.enemies = [{
+                        id: Date.now() + Math.random(),
+                        name: q.m.n, icon: q.m.i,
+                        hp: 200 + (lvl * 50), maxHp: 200 + (lvl * 50),
+                        atk: 15 + (lvl * 5), def: 2 + lvl,
+                        lvl: lvl + 1, dead: false, boss: true,
+                        gold: q.gold, xp: q.xp, count: 1,
+                        _bountyMob: true
+                    }];
+                    party.bossPhase = true;
+                    // Обновляем прогресс у игрока в его quests (чтобы таверна показала 1/3, 2/3)
+                    if (pLdr && pLdr.quests) {
+                        const plq = pLdr.quests.find(x => x.id === q.id);
+                        if (plq) plq.progress = q.progress;
+                        if (supabase) supabase.from('players').upsert({ char_id: pLdr.charId, data: pLdr }).then();
+                    }
+                    broadcastToParty(party, 'wave_spawned', { wave: 'Заказ', enemies: party.enemies, note: `Осталось: ${q.need - q.progress}` });
+                    return;
+                }
+
+                // Все мобы убиты — закрываем заказ
+                const p = players[party.leaderId];
                 if (p) {
                     p.silver += q.gold || 0; p.totalGold = (p.totalGold || 0) + (q.gold || 0); p.xp += q.xp || 0;
-                    if (p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) { const step = TUTORIAL_STEPS[p.tutorial.step]; if (step && step.id === 'bounty') { p.flags = p.flags || {}; p.flags.bountyCompleted = true; p.tutorial.ready = true; } }
-                    const qIndex = p.quests.findIndex(x => x.id === q.id); if (qIndex !== -1) p.quests.splice(qIndex, 1);
+                    if (q.skull) {
+                        if (!p.materials) p.materials = {};
+                        p.materials.skull = (p.materials.skull || 0) + q.skull;
+                    }
+                    if (p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
+                        const step = TUTORIAL_STEPS[p.tutorial.step];
+                        if (step && step.id === 'bounty') { p.flags = p.flags || {}; p.flags.bountyCompleted = true; p.tutorial.ready = true; }
+                    }
+                    const qIndex = p.quests.findIndex(x => x.id === q.id);
+                    if (qIndex !== -1) p.quests.splice(qIndex, 1);
                     if (supabase) supabase.from('players').upsert({ char_id: p.charId, data: p }).then();
                     const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === p.charId);
                     if (s) { safeEmit(s, 'player_state', publicState(p)); s.emit('toast', `🎯 Заказ выполнен!`); s.emit('bounty_finished'); }
@@ -1938,60 +1906,55 @@ function checkWaveCleared(party) {
                 delete parties[party.id]; return;
             }
 
-           let lootData = { gold: 100, xp: 50, materials: { skull: 5 }, items: [] };
-try { lootData = generateFinalLoot(party); } catch (e) { console.log("❌ Ошибка лута:", e.message); }
+            let lootData = { gold: 100, xp: 50, materials: { skull: 5 }, items: [] };
+            try { lootData = generateFinalLoot(party); } catch (e) { console.log("❌ Ошибка лута:", e.message); }
 
-    party.loot = lootData;
+            party.loot = lootData;
 
-    party.members.forEach(m => {
-        const p = players[m.id];
-        if (p) {
-            p.silver += lootData.gold;
-            p.totalGold = (p.totalGold || 0) + lootData.gold;
+            party.members.forEach(m => {
+                const p = players[m.id];
+                if (p) {
+                    p.silver += lootData.gold;
+                    p.totalGold = (p.totalGold || 0) + lootData.gold;
 
-            // ⚡ Установка кулдауна подземелья
-            const dungeonDef = DUNGEONS.find(d => d.id === party.dungeonId);
-            if (dungeonDef && dungeonDef.cd) {
-                if (!p.dungeonCd) p.dungeonCd = {};
-                p.dungeonCd[party.dungeonId] = Date.now() + dungeonDef.cd;
-            }
+                    const dungeonDef = DUNGEONS.find(d => d.id === party.dungeonId);
+                    if (dungeonDef && dungeonDef.cd) {
+                        if (!p.dungeonCd) p.dungeonCd = {};
+                        p.dungeonCd[party.dungeonId] = Date.now() + dungeonDef.cd;
+                    }
 
-            for (let mat in lootData.materials) {
-                const qty = Math.floor(lootData.materials[mat] / party.members.length);
-                if (qty > 0) {
-                    if (!p.materials) p.materials = {};
-                    p.materials[mat] = (p.materials[mat] || 0) + qty;
+                    for (let mat in lootData.materials) {
+                        const qty = Math.floor(lootData.materials[mat] / party.members.length);
+                        if (qty > 0) {
+                            if (!p.materials) p.materials = {};
+                            p.materials[mat] = (p.materials[mat] || 0) + qty;
+                        }
+                    }
+
+                    if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
+
+                    const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
+                    if (s) safeEmit(s, 'player_state', publicState(p));
                 }
-            }
+            });
 
-            if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
+            party.members.forEach(m => {
+                const p = players[m.id];
+                if (p && p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
+                    const step = TUTORIAL_STEPS[p.tutorial.step];
+                    if (step && step.id === 'dungeon') {
+                        p.tutorial.ready = true;
+                        if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
+                        const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
+                        if (s) safeEmit(s, 'player_state', publicState(p));
+                    }
+                }
+            });
 
-            const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-            if (s) safeEmit(s, 'player_state', publicState(p));
+            broadcastToParty(party, 'dungeon_finished', { loot: lootData });
+            distributeLootServer(party);
+            return;
         }
-    });
-
-    party.members.forEach(m => {
-        const p = players[m.id];
-        if (p && p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
-            const step = TUTORIAL_STEPS[p.tutorial.step];
-            if (step && step.id === 'dungeon') {
-                p.tutorial.ready = true;
-                if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
-                const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
-                if (s) safeEmit(s, 'player_state', publicState(p));
-            }
-        }
-    });
-
-    // Сообщаем клиентам, что подземелье завершено (для показа окна итогов)
-    broadcastToParty(party, 'dungeon_finished', { loot: lootData });
-
-    // ⚡ Сразу делим вещи случайно между всеми участниками без кнопки
-    distributeLootServer(party);
-
-    return;
-}
 
         party.wave++;
         if (party.wave >= (d.waves ? d.waves.length : 0)) spawnBoss(party);
@@ -2045,7 +2008,7 @@ function startRegenLoop(partyId) {
     party.regenInterval = setInterval(() => {
         if (party.status !== 'in_progress') { clearInterval(party.regenInterval); return; }
         party.members.forEach(m => {
-            getBuff(m, 'atk'); getBuff(m, 'def'); // ⚡ сбрасываем истёкшие баффы
+            getBuff(m, 'atk'); getBuff(m, 'def');
             if (!m.dead && m.hp > 0) {
                 const p = players[m.id];
                 if (p) {
@@ -2137,7 +2100,7 @@ function startEnemyTurnLoop(partyId) {
         const targetStats = realPlayer ? calcStats(realPlayer) : { def: 0 };
         
         let baseDmg = enemy.atk * (0.8 + Math.random() * 0.4);
-        let finalDmg = Math.max(1, Math.round(baseDmg - targetStats.def * 0.5)); // ⚡ бафф защиты уже входит в calcStats(realPlayer) через p.buffs
+        let finalDmg = Math.max(1, Math.round(baseDmg - targetStats.def * 0.5));
         if (isMassive) finalDmg = Math.floor(finalDmg * 1.5);
 
         if (target.iceGolem && !target.iceGolem.dead && Math.random() < 0.5) {

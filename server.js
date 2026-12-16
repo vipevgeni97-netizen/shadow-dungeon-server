@@ -1332,7 +1332,6 @@ io.on('connection', (socket) => {
            
         if (data.isBounty && data.quest) {
             const q = data.quest;
-            // ⚡ Для hunt-заказов прогресс начинается с 0, мобы спавнятся по одному
             const need = q.need || 1;
             const progress = q.progress || 0;
             const mkMob = () => ({
@@ -1713,6 +1712,18 @@ io.on('connection', (socket) => {
     socket.on('leave_party', (partyId) => {
         const party = parties[partyId];
         if (!party) { socket.emit('left_success'); return; }
+
+        // ⚡ Если игрок выходит из заказа — сбрасываем прогресс
+        if (party.isBounty && party.bountyQuest) {
+            const q = party.bountyQuest;
+            const p = players[socket.data.charId];
+            if (p && p.quests) {
+                const plq = p.quests.find(x => x.id === q.id);
+                if (plq) plq.progress = 0;
+            }
+            q.progress = 0;
+        }
+
         party.members = party.members.filter(m => m.id !== socket.data.charId);
         socket.leave(partyId);
         
@@ -1742,6 +1753,18 @@ io.on('connection', (socket) => {
             const me = party.members.find(m => m.id === socket.data.charId);
             if (!me) continue;
             me.offline = true;
+
+            // ⚡ Если игрок отключается из заказа — сбрасываем прогресс
+            if (party.isBounty && party.bountyQuest) {
+                const q = party.bountyQuest;
+                const p = players[socket.data.charId];
+                if (p && p.quests) {
+                    const plq = p.quests.find(x => x.id === q.id);
+                    if (plq) plq.progress = 0;
+                }
+                q.progress = 0;
+            }
+
             broadcastToParty(party, 'party_updated', party);
             if (party.members.every(m => m.offline)) {
                 setTimeout(() => {
@@ -1858,10 +1881,8 @@ function checkWaveCleared(party) {
             // ⚡ ЗАКАЗЫ (BOUNTY): поочередный спавн мобов
             if (party.isBounty && party.bountyQuest) {
                 const q = party.bountyQuest;
-                // Увеличиваем прогресс заказа
                 q.progress = (q.progress || 0) + 1;
 
-                // Если ещё не все мобы убиты — спавним следующего
                 if (q.progress < (q.need || 1)) {
                     const pLdr = players[party.leaderId];
                     const lvl = pLdr ? pLdr.lvl : 1;
@@ -1875,7 +1896,6 @@ function checkWaveCleared(party) {
                         _bountyMob: true
                     }];
                     party.bossPhase = true;
-                    // Обновляем прогресс у игрока в его quests (чтобы таверна показала 1/3, 2/3)
                     if (pLdr && pLdr.quests) {
                         const plq = pLdr.quests.find(x => x.id === q.id);
                         if (plq) plq.progress = q.progress;
@@ -1885,7 +1905,6 @@ function checkWaveCleared(party) {
                     return;
                 }
 
-                // Все мобы убиты — закрываем заказ
                 const p = players[party.leaderId];
                 if (p) {
                     p.silver += q.gold || 0; p.totalGold = (p.totalGold || 0) + (q.gold || 0); p.xp += q.xp || 0;
@@ -1893,6 +1912,7 @@ function checkWaveCleared(party) {
                         if (!p.materials) p.materials = {};
                         p.materials.skull = (p.materials.skull || 0) + q.skull;
                     }
+                    if (q.rare) { p.rareTaken = p.rareTaken || {}; p.rareTaken[q.id] = true; }
                     if (p.tutorial && p.tutorial.status === 'active' && !p.tutorial.ready) {
                         const step = TUTORIAL_STEPS[p.tutorial.step];
                         if (step && step.id === 'bounty') { p.flags = p.flags || {}; p.flags.bountyCompleted = true; p.tutorial.ready = true; }

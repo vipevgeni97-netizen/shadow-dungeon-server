@@ -1902,6 +1902,7 @@ function checkWaveCleared(party) {
                         if (supabase) supabase.from('players').upsert({ char_id: pLdr.charId, data: pLdr }).then();
                     }
                     broadcastToParty(party, 'wave_spawned', { wave: 'Заказ', enemies: party.enemies, note: `Осталось: ${q.need - q.progress}` });
+              // ⚡ бой продолжается party.status = 'in_progress'; startEnemyTurnLoop(party.id); startRegenLoop(party.id);      
                     return;
                 }
 

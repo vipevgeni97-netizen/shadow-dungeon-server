@@ -13,7 +13,7 @@ const { registerAuctionIntents, startAuctionCleanup } = require('./auction.js');
 const { cleanText } = require('./badWords.js'); // ⚡ ПОДКЛЮЧАЕМ ФИЛЬТР
 
 // ⚡ МАССИВ АДМИНОВ (ВСТАВЬ СЮДА СВОЙ ID)
-const ADMIN_IDS = ['ID_1797226107055_530']; 
+const ADMIN_IDS = ['ID_1797226107055_530', 'ID_1797164379928_840']; 
 
 const app = express();
 const server = http.createServer(app);
@@ -620,14 +620,45 @@ function distributeLootServer(party) {
         results[winner.id].push(item);
     });
 
+    // ⚡ Материалы, которые получил каждый участник (для окна итогов)
+    const memCount = members.length || 1;
+    const matsEach = {};
+    const lootMats = party.loot.materials || {};
+    for (const mat in lootMats) {
+        const q = Math.floor(lootMats[mat] / memCount);
+        if (q > 0) matsEach[mat] = q;
+    }
+
+    // ⚡ Сводка «кому что выпало» — показывается всем в окне после прохождения
+    const summary = members.map(m => ({
+        id: m.id, name: m.name, cls: m.cls, lvl: m.lvl,
+        items: results[m.id] || []
+    }));
+    const dungeonName = (party.dungeonData || {}).name || 'Подземелье';
+
     members.forEach(m => {
         const p = players[m.id];
         const wonItems = results[m.id] || [];
+        let mailed = 0;
 
         if (p) {
             wonItems.forEach(it => {
                 if (!p.inv) p.inv = [];
-                p.inv.push(it);
+                if (p.inv.length >= (p.invMax || 20)) {
+                    // Рюкзак полон — предмет не пропадает, а уходит на почту
+                    if (!p.mailbox) p.mailbox = [];
+                    p.mailbox.push({
+                        id: Date.now() + Math.random(),
+                        type: 'parcel',
+                        sender: 'Подземелье',
+                        item: it,
+                        price: 0,
+                        date: new Date().toLocaleString()
+                    });
+                    mailed++;
+                } else {
+                    p.inv.push(it);
+                }
             });
             if (supabase) {
                 supabase.from('players').upsert({ char_id: m.id, data: p }).then();
@@ -637,7 +668,15 @@ function distributeLootServer(party) {
         const s = Array.from(io.sockets.sockets.values()).find(x => x.data.charId === m.id);
         if (s) {
             if (p) safeEmit(s, 'player_state', publicState(p));
-            safeEmit(s, 'loot_distributed', { myItems: wonItems });
+            if (mailed > 0) s.emit('toast', '⚠️ Рюкзак полон! Часть добычи отправлена на почту.');
+            safeEmit(s, 'loot_distributed', {
+                myItems: wonItems,
+                summary: summary,
+                gold: party.loot.gold || 0,
+                materials: matsEach,
+                dungeonName: dungeonName,
+                mailed: mailed
+            });
         }
     });
 
@@ -873,7 +912,7 @@ io.on('connection', (socket) => {
             return; // Выходим, чтобы не списывать серебро/черепа
         }
 
-        // ⚡ АНТИСПАМ ДЛЯ ЧАТОВ (Таверна и Аукцион)
+            // ⚡ АНТИСПАМ ДЛЯ ЧАТОВ (Таверна и Аукцион)
         if (channel === 'tavern' || channel === 'auction') {
             const now = Date.now();
             const ONE_MINUTE = 60 * 1000;
@@ -1424,7 +1463,7 @@ io.on('connection', (socket) => {
         const p = players[charId]; if (!p) return;
         let atkValue = applyFatigue(p); 
         let critValue = calcStats(p).crit;
-        atkValue += getBuff(attacker, 'atk'); // ⚡ бафф атаки от умений (с учётом срока действия)
+        // ⚡ бафф атаки от умений уже входит в calcStats(p) через p.buffs (applyFatigue использует calcStats)
 
         let baseDmg = atkValue * (0.85 + Math.random() * 0.3);
         let enemyDef = enemy.def || 0;
@@ -1595,20 +1634,33 @@ io.on('connection', (socket) => {
 
         // ---------- БАФФ (всей группе) ----------
         if (isBuff) {
-            const val = sk.val || BUFF_VALUES[lv] || 30;
+            const val = BUFF_VALUES[lv] || sk.val || 30;
             const end = Date.now() + (10 + lv * 5) * 1000;
+            // ⚡ Бафф получает КАЖДЫЙ живой участник группы: он записывается в профиль игрока (p.buffs),
+            // поэтому учитывается в calcStats (урон и защита) и показывается у игрока в панели баффов
             party.members.forEach(m => {
                 if (m.dead) return;
+                const pl = players[m.id];
+                if (pl) {
+                    if (!pl.buffs) pl.buffs = {};
+                    pl.buffs[sk.buff] = val;
+                    pl.buffs[sk.buff + 'Time'] = end;
+                    if (m.id !== charId) {
+                        const ms = findSocket(m.id);
+                        if (ms) safeEmit(ms, 'player_state', publicState(pl));
+                    }
+                }
+                // для отображения в party_updated
                 if (sk.buff === 'atk') { m.buffAtk = val; m.buffAtkEnd = end; }
                 if (sk.buff === 'def') { m.buffDef = val; m.buffDefEnd = end; }
             });
-            broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} накладывает на группу: ${sk.name}!` });
-            await savePlayer(p);
+            broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} накладывает на всю группу: ${sk.name}!` });
+            await savePlayer(p);               // кастеру: мана + бафф -> БД + player_state
             broadcastToParty(party, 'party_updated', party);
             return;
         }
 
-        const atkNow = st.atk + getBuff(attacker, 'atk');
+        const atkNow = st.atk; // бафф атаки уже входит в calcStats(p) через p.buffs
 
         // ---------- AOE ----------
         if (isAoe) {
@@ -2053,7 +2105,7 @@ function startEnemyTurnLoop(partyId) {
         const targetStats = realPlayer ? calcStats(realPlayer) : { def: 0 };
         
         let baseDmg = enemy.atk * (0.8 + Math.random() * 0.4);
-        let finalDmg = Math.max(1, Math.round(baseDmg - (targetStats.def + getBuff(target, 'def')) * 0.5)); // ⚡ учитываем бафф защиты
+        let finalDmg = Math.max(1, Math.round(baseDmg - targetStats.def * 0.5)); // ⚡ бафф защиты уже входит в calcStats(realPlayer) через p.buffs
         if (isMassive) finalDmg = Math.floor(finalDmg * 1.5);
 
         if (target.iceGolem && !target.iceGolem.dead && Math.random() < 0.5) {

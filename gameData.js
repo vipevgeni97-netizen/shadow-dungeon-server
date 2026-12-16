@@ -12,7 +12,7 @@ const CLASSES = {
         {id:'power',name:'Мощный удар',icon:'💥',mult:1.9,cost:12,reqLvl:1},
         {id:'execute',name:'Казнь',icon:'🪓',mult:3.2,cost:20,reqLvl:5},
         {id:'w_def',name:'Стойка защиты',icon:'🛡️',type:'buff',buff:'def',val:30,cost:15,reqLvl:8,cd:15},
-        {id:'w_hp',name:'Крик жизни',icon:'❤️',heal:0.4,cost:20,reqLvl:10,cd:20}
+        {id:'w_hp',name:'Крик жизни',icon:'❤️',type:'buff',buff:'hp',val:200,cost:20,reqLvl:10,cd:20}
     ]},
     archer:{name:'Лучник',icon:'🏹',desc:'Высокий крит и атака.',hp:1,mp:1,atk:1.2,def:.9,crit:.22, skills:[
         {id:'double',name:'Двойной выстрел',icon:'🎯',mult:.9,cost:14,hits:2,reqLvl:1},

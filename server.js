@@ -33,16 +33,25 @@ const activeWorkshop = {};
 const auctionLots = {}; 
 const supportChats = {}; // ⚡ Хранилище для тикетов поддержки
 
+// ⚡ ИСПРАВЛЕНО: обычный JSON.stringify корректно сериализует общие ссылки (DAG),
+// а WeakSet-фолбэк применяем ТОЛЬКО если реально поймали цикл.
+// Раньше общие ссылки (например, один и тот же массив предметов в myItems и summary)
+// превращались в строку "[Circular]" и окно итогов показывало «Ничего не выпало».
 function safeEmit(target, event, data) {
     try {
-        const seen = new WeakSet();
-        const clean = JSON.parse(JSON.stringify(data, (key, value) => {
-            if (typeof value === 'object' && value !== null) {
-                if (seen.has(value)) return '[Circular]';
-                seen.add(value);
-            }
-            return value;
-        }));
+        let clean;
+        try {
+            clean = JSON.parse(JSON.stringify(data));
+        } catch (e) {
+            const seen = new WeakSet();
+            clean = JSON.parse(JSON.stringify(data, (key, value) => {
+                if (typeof value === 'object' && value !== null) {
+                    if (seen.has(value)) return '[Circular]';
+                    seen.add(value);
+                }
+                return value;
+            }));
+        }
         if (target && typeof target.emit === 'function') {
             target.emit(event, clean);
         } else {
@@ -602,16 +611,21 @@ function generateFinalLoot(party) {
     return { gold, xp, materials, items };
 }
 
+// ⚡ ИСПРАВЛЕНО: теперь myItems и summary.items — независимые копии массивов,
+// и даже старый safeEmit не превратит их в "[Circular]". С новым safeEmit это уже не нужно,
+// но оставляем как страховку на будущее.
 function distributeLootServer(party) {
     if (!party || !party.loot) return;
     if (party.lootTimer) clearTimeout(party.lootTimer);
+
+    const cloneItem = (it) => JSON.parse(JSON.stringify(it));
 
     const members = party.members || [];
     const items = party.loot.items || [];
     const results = {};
     members.forEach(m => results[m.id] = []);
 
-    // ⚡ Каждый предмет из party.loot.items (сгенерирован вашим generateFinalLoot)
+    // ⚡ Каждый предмет из party.loot.items (сгенерирован generateFinalLoot)
     // случайно достаётся одному из участников группы.
     // Кому-то может выпасть 2 вещи, кому-то 0 — как повезёт.
     items.forEach(item => {
@@ -629,10 +643,10 @@ function distributeLootServer(party) {
         if (q > 0) matsEach[mat] = q;
     }
 
-    // ⚡ Сводка «кому что выпало» — показывается всем в окне после прохождения
+    // ⚡ Сводка «кому что выпало» — с независимыми копиями массивов
     const summary = members.map(m => ({
         id: m.id, name: m.name, cls: m.cls, lvl: m.lvl,
-        items: results[m.id] || []
+        items: (results[m.id] || []).map(cloneItem)
     }));
     const dungeonName = (party.dungeonData || {}).name || 'Подземелье';
 
@@ -670,7 +684,7 @@ function distributeLootServer(party) {
             if (p) safeEmit(s, 'player_state', publicState(p));
             if (mailed > 0) s.emit('toast', '⚠️ Рюкзак полон! Часть добычи отправлена на почту.');
             safeEmit(s, 'loot_distributed', {
-                myItems: wonItems,
+                myItems: wonItems.map(cloneItem),
                 summary: summary,
                 gold: party.loot.gold || 0,
                 materials: matsEach,
@@ -683,6 +697,7 @@ function distributeLootServer(party) {
     delete parties[party.id];
     if (supabase) supabase.from('active_parties').delete().eq('id', party.id).then();
 }
+
 // =====================================================================
 // ⚡ ХЕЛПЕРЫ УМЕНИЙ В ПОДЗЕМЬЕ
 // =====================================================================
@@ -912,7 +927,7 @@ io.on('connection', (socket) => {
             return; // Выходим, чтобы не списывать серебро/черепа
         }
 
-            // ⚡ АНТИСПАМ ДЛЯ ЧАТОВ (Таверна и Аукцион)
+        // ⚡ АНТИСПАМ ДЛЯ ЧАТОВ (Таверна и Аукцион)
         if (channel === 'tavern' || channel === 'auction') {
             const now = Date.now();
             const ONE_MINUTE = 60 * 1000;

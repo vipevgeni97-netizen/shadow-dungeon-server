@@ -1648,33 +1648,50 @@ io.on('connection', (socket) => {
         }
 
         // ---------- БАФФ (всей группе) ----------
-        if (isBuff) {
-            const val = BUFF_VALUES[lv] || sk.val || 30;
-            const end = Date.now() + (10 + lv * 5) * 1000;
-            // ⚡ Бафф получает КАЖДЫЙ живой участник группы: он записывается в профиль игрока (p.buffs),
-            // поэтому учитывается в calcStats (урон и защита) и показывается у игрока в панели баффов
-            party.members.forEach(m => {
-                if (m.dead) return;
-                const pl = players[m.id];
-                if (pl) {
-                    if (!pl.buffs) pl.buffs = {};
-                    pl.buffs[sk.buff] = val;
-                    pl.buffs[sk.buff + 'Time'] = end;
-                    if (m.id !== charId) {
-                        const ms = findSocket(m.id);
-                        if (ms) safeEmit(ms, 'player_state', publicState(pl));
-                    }
-                }
-                // для отображения в party_updated
-                if (sk.buff === 'atk') { m.buffAtk = val; m.buffAtkEnd = end; }
-                if (sk.buff === 'def') { m.buffDef = val; m.buffDefEnd = end; }
-            });
-            broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} накладывает на всю группу: ${sk.name}!` });
-            await savePlayer(p);               // кастеру: мана + бафф -> БД + player_state
-            broadcastToParty(party, 'party_updated', party);
-            return;
-        }
+if (isBuff) {
+    const val = (sk.buff === 'hp')
+        ? ((sk.val || 200) + (lv - 1) * 50)
+        : (BUFF_VALUES[lv] || sk.val || 30);
+    const end = Date.now() + (10 + lv * 5) * 1000;
 
+    party.members.forEach(m => {
+        if (m.dead) return;
+        const pl = players[m.id];
+        if (!pl) return;
+
+        const oldMaxHp = calcStats(pl).hpMax;
+
+        if (!pl.buffs) pl.buffs = {};
+        pl.buffs[sk.buff] = val;
+        pl.buffs[sk.buff + 'Time'] = end;
+
+        // ⚡ HP-бафф: увеличиваем максимум и текущее HP на прирост
+        if (sk.buff === 'hp') {
+            const newMaxHp = calcStats(pl).hpMax;
+            const delta = newMaxHp - oldMaxHp;
+            m.maxHp = newMaxHp;
+            m.buffHp = val;
+            m.buffHpEnd = end;
+            if (delta > 0) {
+                m.hp = Math.min(newMaxHp, (Number(m.hp) || 0) + delta);
+                pl.hp = m.hp;
+            }
+        }
+        if (sk.buff === 'atk') { m.buffAtk = val; m.buffAtkEnd = end; }
+        if (sk.buff === 'def') { m.buffDef = val; m.buffDefEnd = end; }
+
+        if (m.id !== charId) {
+            const ms = findSocket(m.id);
+            if (ms) safeEmit(ms, 'player_state', publicState(pl));
+            if (supabase) supabase.from('players').upsert({ char_id: pl.charId, data: pl }).then();
+        }
+    });
+
+    broadcastToParty(party, 'system_msg', { text: `✨ ${attacker.name} накладывает на всю группу: ${sk.name}!` });
+    await savePlayer(p);
+    broadcastToParty(party, 'party_updated', party);
+    return;
+}
         const atkNow = st.atk; // бафф атаки уже входит в calcStats(p) через p.buffs
 
         // ---------- AOE ----------

@@ -1,5 +1,5 @@
 // gameData.js
-const { DUNGEONS } = require('./dungeons.js');
+const { DUNGEONS } = require('./dungeon.js');
 
 const RACES = {
     human:{name:'Человек',icon:'🧑',desc:'+10% ко всему опыту.',hp:1,mp:1,atk:1,def:1,crit:.08,xp:1.1},

@@ -2,7 +2,7 @@
 const crypto = require('crypto');
 const { createNewPlayer, publicState } = require('./playerState.js');
 const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem, GATHERING_DATA, CRAFTING_DATA, MATERIALS, getSetBonus } = require('./gameData.js');
-const { RARE_QUESTS } = require('./rareQuests.js'); // ⚡ РЕДКИЕ ЗАДАНИЯ
+const { RARE_QUESTS } = require('./rareQuests.js');
 
 const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
 
@@ -86,7 +86,6 @@ function genQuest(lvl) {
     return { id: Date.now() + Math.random(), type, m, need, progress: 0, gold, xp, title };
 }
 
-// ⚡ Добавляет редкие задания в доску, если их там ещё нет и уровень игрока подходит
 function ensureRareQuests(S) {
     if (!S || !S.qBoard) return;
     const lvl = S.lvl || 1;
@@ -206,7 +205,7 @@ module.exports = function registerIntents(io, socket, ctx) {
 
     const S = createNewPlayer({ name: newName, race: data && data.race, cls: data && data.cls, charId: charId });
     while (S.qBoard.length < 4) { S.qBoard.push(genQuest(S.lvl)); }
-    ensureRareQuests(S); // ⚡ добавляем редкие
+    ensureRareQuests(S);
     players[charId] = S;
     await savePlayer(S);
     socket.emit('toast', '✅ Персонаж создан!');
@@ -225,7 +224,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     }
     if (!S) S = players[charId];
     if (!S) return socket.emit('no_player');
-    ensureRareQuests(S); // ⚡ на случай, если уровень вырос или появились новые редкие
+    ensureRareQuests(S);
     safeEmit(socket, 'player_state', publicState(S));
   });
 
@@ -375,7 +374,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('toast', `✅ Умение ${sk.name} улучшено до ур. ${currentLv + 1}!`);
   });
 
-  // ⚡ ВЗЯТИЕ ЗАКАЗА (обычные и редкие)
   socket.on('intent:take_quest', async (data) => {
     const charId = socket.data.charId; const S = players[charId]; if (!S) return;
     const qi = Number(data.index); const q = S.qBoard[qi]; if (!q) return;
@@ -395,7 +393,7 @@ module.exports = function registerIntents(io, socket, ctx) {
         if (step && step.id === 'tavern') S.tutorial.ready = true;
     }
     while (S.qBoard.length < 4) { S.qBoard.push(genQuest(S.lvl)); }
-    ensureRareQuests(S); // ⚡
+    ensureRareQuests(S);
     await savePlayer(S); socket.emit('toast', '📋 Заказ взят!');
   });
 
@@ -404,7 +402,7 @@ module.exports = function registerIntents(io, socket, ctx) {
     const qi = Number(data.index); const q = S.quests[qi]; if (!q) return;
     if (q.chainId) { const ch = S.chains[q.chainId]; if (ch) { ch.status = 'available'; ch.step = 0; } }
     S.quests.splice(qi, 1);
-    ensureRareQuests(S); // ⚡
+    ensureRareQuests(S);
     await savePlayer(S); socket.emit('toast', '🏳️ Вы отказались. Прогресс сброшен.');
   });
 
@@ -459,7 +457,6 @@ module.exports = function registerIntents(io, socket, ctx) {
     await savePlayer(S); socket.emit('toast', '🎁 Награда получена!');
   });
 
-  // ================= РАЗЛОМ =================
   const activeRifts = {}; 
   
   function genRiftMob(n) {
@@ -694,7 +691,6 @@ module.exports = function registerIntents(io, socket, ctx) {
       }
   });
 
-  // ================= ИСПОЛЬЗОВАНИЕ ЗЕЛИЙ =================
   socket.on('intent:use_potion', async (data) => {
     const charId = socket.data.charId;
     const S = players[charId];
@@ -1186,6 +1182,9 @@ module.exports = function registerIntents(io, socket, ctx) {
       setTimeout(async () => {
           const S = players[charId];
           if (!S) return;
+          if (S.professions && S.professions[prof] && S.professions[prof].activeAction) {
+              S.professions[prof].activeAction.endTime = Date.now();
+          }
           await processWorkshopResult(charId, prof);
       }, delay);
   }
@@ -1303,7 +1302,12 @@ module.exports = function registerIntents(io, socket, ctx) {
   });
 
   socket.on('intent:workshop_claim', async (data) => {
-      await processWorkshopResult(socket.data.charId, data.prof);
+      const charId = socket.data.charId;
+      const S = players[charId];
+      if (!S || !S.professions || !S.professions[data.prof]) return;
+      const action = S.professions[data.prof].activeAction;
+      if (action) action.endTime = Date.now();
+      await processWorkshopResult(charId, data.prof);
   });
 
   socket.on('intent:workshop_speedup', async (data) => {

@@ -110,8 +110,6 @@ const TUTORIAL_STEPS = [
  { id:'shop', title:'Загляните в лавку', desc:'Главная → Лавка.', reward:{silver:100},
    isDone:()=>!!(S.flags && S.flags.visitedShop) },
 
-{ id:'party', title:'Создайте группу', desc:'Главная → Группа → выберите подземелье → «Создать группу».', reward:{silver:300, xp:200},
-   isDone:()=>!!(S.party && S.party.id) },
 
 
  { id:'dungeon', title:'Пройдите подземелье', desc:'Подземелья → победите босса.', reward:{silver:500, skull:20, xp:150},
@@ -119,6 +117,9 @@ const TUTORIAL_STEPS = [
 
  { id:'forge', title:'Поднимите тир вещи', desc:'Кузница → улучшите предмет (бесплатно в обучении).', reward:{silver:150, skull:5},
    isDone:()=>{const chk=it=>it&&it.tier>1;return chk(S.equip.weapon)||chk(S.equip.armor)||chk(S.equip.amulet)||(S.inv||[]).some(chk)} },
+{ id:'party', title:'Создайте группу', desc:'Главная → Группа → выберите подземелье → «Создать группу».', reward:{silver:300, xp:200},
+   isDone:()=>!!(S.party && S.party.id) },
+
 
  
  { id:'professions', title:'Начните добычу в Мастерской', desc:'Мастерская → Горное дело → «Начать добычу».', reward:{silver:200, xp:100},

@@ -1,4 +1,5 @@
 // gameData.js
+const { DUNGEONS } = require('./dungeons.js');
 
 const RACES = {
     human:{name:'Человек',icon:'🧑',desc:'+10% ко всему опыту.',hp:1,mp:1,atk:1,def:1,crit:.08,xp:1.1},
@@ -33,17 +34,6 @@ const CLASSES = {
         {id:'p_massheal',name:'Массовый хил',icon:'✨',type:'massheal',heal:.25,cost:25,reqLvl:10,cd:25}
     ]}
 };
-
-const DUNGEONS = [
-    { id: 1, name: 'Тёмные катакомбы', reqLvl: 1, mult: 1, count: 10, mobs: ['Скелет-разведчик', 'Скелет-жрец', 'Зомби', 'Гниющий паук', 'Пещерная жаба'], micons: ['💀', '🧙', '🧟', '🕷️', '🐸'], waves: [{count:2,note:'Разминка.'}, {count:3,note:'Скелет-жрец лечит.'}, {count:3,note:'Пауки и жабы.'}], boss: 'Жироклык, вожак крыс', bicon: '🐀', skullRange:[2,15], cd: 15*60*1000 },
-    { id: 2, name: 'Забытые шахты', reqLvl: 3, mult: 1.7, count: 12, mobs: ['Гоблин-вор', 'Каменный голем', 'Паук-ядерник', 'Гнолл', 'Теневой змей'], micons: ['👺', '🗿', '🕷️', '👹', '🐍'], waves: [{count:2,note:'Воры и гноллы.'}, {count:3,note:'Голем.'}, {count:4,note:'Змей.'}], boss: 'Король гоблинов Крибл', bicon: '👑', skullRange:[6,30], cd: 20*60*1000 },
-    { id: 3, name: 'Логово разбойников', reqLvl: 6, mult: 2.5, count: 14, mobs: ['Разбойник', 'Наёмник', 'Бандит-лучник', 'Головорез', 'Плут'], micons: ['🗡️', '⚔️', '🏹', '🔨', '🎭'], waves: [{count:3,note:'Плуты.'}, {count:3,note:'Лучники!'}, {count:4,note:'Головорезы.'}], boss: 'Атаман Кровавый Рожок', bicon: '🪝', skullRange:[12,45], cd: 30*60*1000 },
-    { id: 4, name: 'Расколотый храм', reqLvl: 9, mult: 3.5, count: 16, mobs: ['Тёмный жрец', 'Ослеплённый паладин', 'Служитель тьмы', 'Светлый элементаль', 'Еретик'], micons: ['🧙', '🛡️', '👤', '✨', '🔥'], waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}], boss: 'Падший епископ', bicon: '⛪', skullRange:[15,35], cd: 45*60*1000, stages: [{name:'Этап 1: Врата Света', mult:3.5, boss:'Падший епископ', bicon:'⛪'}, {name:'Этап 2: Логово Тьмы', mult:4.0, boss:'Владыка Бездны', bicon:'👁️'}] },
-    { id: 5, name: 'Огненные глубины', reqLvl: 12, mult: 4.0, count: 16, mobs: ['Лавовый элементаль', 'Ифрит', 'Огненный змей', 'Демон', 'Пепельный голем'], micons: ['🔥', '👺', '🐍', '😈', '🗿'], waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}], boss: 'Повелитель Пламени', bicon: '🐉', skullRange:[20,45], cd: 45*60*1000, stages: [{name:'Этап 1: Пламя', mult:4.0, boss:'Повелитель Пламени', bicon:'🐉'}, {name:'Этап 2: Вечная мерзлота', mult:4.5, boss:'Ледяная Королева', bicon:'❄️'}, {name:'Этап 3: Гнев Небес', mult:5.0, boss:'Повелитель Грозы', bicon:'⚡'}] },
-    { id: 6, name: 'Руины цивилизации', reqLvl: 15, mult: 4.5, count: 18, mobs: ['Древний страж', 'Мумия', 'Проклятый идол', 'Каменная горгулья', 'Дух-хранитель'], micons: ['🗿', '🧟', '🗿', '🦇', '👻'], waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}], boss: 'Первый Император', bicon: '👑', skullRange:[25,55], cd: 50*60*1000, stages: [{name:'Этап 1: Залы', mult:4.5, boss:'Каменный Колосс', bicon:'🗿'}, {name:'Этап 2: Усыпальница', mult:5.0, boss:'Жрец-Мумия', bicon:'🧟'}, {name:'Этап 3: Трон', mult:5.5, boss:'Первый Император', bicon:'👑'}] },
-    { id: 7, name: 'Замок вампиров', reqLvl: 18, mult: 5.0, count: 20, mobs: ['Вампир-слуга', 'Кровавая дева', 'Призрак замка', 'Гарпия', 'Упырь'], micons: ['🧛', '👩‍🦰', '👻', '🦅', '🧟'], waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}], boss: 'Граф Носферату', bicon: '🧛‍♂️', skullRange:[30,65], cd: 60*60*1000, stages: [{name:'Этап 1: Врата', mult:5.0, boss:'Мажордом-Упырь', bicon:'🧟'}, {name:'Этап 2: Бальный зал', mult:5.5, boss:'Граф Носферату', bicon:'🧛‍♂️'}] },
-    { id: 8, name: 'Сердце Теней', reqLvl: 21, mult: 5.5, count: 22, mobs: ['Теневой охотник', 'Призрак', 'Лич', 'Страж бездны', 'Некромант'], micons: ['👤', '👻', '💀', '🛡️', '🧙'], waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}], boss: 'Владыка Теней', bicon: '💀', skullRange:[40,80], cd: 70*60*1000, stages: [{name:'Этап 1: Преддверие', mult:5.5, boss:'Страж Бездны', bicon:'🛡️'}, {name:'Этап 2: Костяной трон', mult:6.0, boss:'Король-Лич', bicon:'☠️'}, {name:'Этап 3: Бездна', mult:6.5, boss:'Владыка Теней', bicon:'💀'}] }
-];
 
 const RARITY = [
     { k: 'grey', n: 'Потрёпанный', m: .6, c: 'r-grey' },
@@ -110,18 +100,15 @@ const TUTORIAL_STEPS = [
  { id:'shop', title:'Загляните в лавку', desc:'Главная → Лавка.', reward:{silver:100},
    isDone:()=>!!(S.flags && S.flags.visitedShop) },
 
-
-
  { id:'dungeon', title:'Пройдите подземелье', desc:'Подземелья → победите босса.', reward:{silver:500, skull:20, xp:150},
    isDone:()=>Object.keys(S.done||{}).length>0 },
 
  { id:'forge', title:'Поднимите тир вещи', desc:'Кузница → улучшите предмет (бесплатно в обучении).', reward:{silver:150, skull:5},
    isDone:()=>{const chk=it=>it&&it.tier>1;return chk(S.equip.weapon)||chk(S.equip.armor)||chk(S.equip.amulet)||(S.inv||[]).some(chk)} },
-{ id:'party', title:'Создайте группу', desc:'Главная → Группа → выберите подземелье → «Создать группу».', reward:{silver:300, xp:200},
+
+ { id:'party', title:'Создайте группу', desc:'Главная → Группа → выберите подземелье → «Создать группу».', reward:{silver:300, xp:200},
    isDone:()=>!!(S.party && S.party.id) },
 
-
- 
  { id:'professions', title:'Начните добычу в Мастерской', desc:'Мастерская → Горное дело → «Начать добычу».', reward:{silver:200, xp:100},
    isDone:()=>{const prof=S.professions&&S.professions.mining;return !!(prof&&prof.activeAction)} }
 ];
@@ -291,6 +278,7 @@ function calcStats(p) {
     }
     return { hpMax: hpMax, mpMax: mpMax, atk: atk, def: def, crit: Math.min(1, b.crit + g.crit) };
 }
+
 function getSetBonus(equip, adjName) {
     if (!equip) return { count: 0, bonus: 0 };
     let count = 0;
@@ -348,42 +336,33 @@ function getSetBonus(equip, adjName) {
 
 // ⚡ Генератор префиксов по подземельям и этапам
 function getAdjForDungeon(dungeonId, stage = 0) {
-    // 1. Тёмные катакомбы (1)
     if (dungeonId === 1) {
         return Math.random() < 0.7 ? 'Железный' : 'Стальной';
     }
-    // 2. Забытые шахты (2)
     if (dungeonId === 2) {
         return 'Серебряный';
     }
-    // 3. Логово разбойников (3)
     if (dungeonId === 3) {
         return 'Рунический';
     }
-    // 4. Расколотый храм (4)
     if (dungeonId === 4) {
         return stage === 0 ? 'Тёмный' : 'Светлый';
     }
-    // 5. Огненные глубины (5)
     if (dungeonId === 5) {
         if (stage === 0) return 'Огненный';
         if (stage === 1) return 'Ледяной';
         return 'Грозовой';
     }
-    // 6. Руины цивилизации (6)
     if (dungeonId === 6) {
         return 'Древний';
     }
-    // 7. Замок вампиров (7)
     if (dungeonId === 7) {
         return 'Кровавый';
     }
-    // 8. Сердце Теней (8)
     if (dungeonId === 8) {
         return 'Благословенный';
     }
-    
-    return 'Железный'; // По умолчанию
+    return 'Железный';
 }
 
 module.exports = { 
@@ -397,7 +376,7 @@ module.exports = {
     QUEST_MOBS,
     QUEST_BOSSES,
     QUEST_CHAINS,
-    getAdjForDungeon, // ⚡ Экспортируем новую функцию
+    getAdjForDungeon,
     GATHERING_DATA: {
         mining: [
             { id: "copper_ore", name: "Медь", lvl: 1, timeSec: 3600, min: 3, max: 10, xp: 10 },

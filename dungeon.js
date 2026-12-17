@@ -1,4 +1,4 @@
-// dungeons.js (серверный)
+// dungeons.js (СЕРВЕРНЫЙ — для Node.js / Render)
 const DUNGEONS = [
     { id: 1, name: 'Тёмные катакомбы', img:'dungeon_1.jpg', icon:'⚰️', reqLvl: 1, mult: 1, count: 10,
       bg:'img/arena.jpg',

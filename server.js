@@ -1805,9 +1805,9 @@ function spawnWave(party) {
         else if (d.id === 8) { if (rr < 0.3) spec = { name: 'Некромант', icon: '🧙', necro: true }; else if (rr < 0.6) spec = { name: 'Призрак', icon: '👻', evasive: true }; else if (rr < 0.8) spec = { name: 'Лич', icon: '💀', curse: true }; }
 
         const currentMult = (d.stages && d.stages[party.currentStage]) ? d.stages[party.currentStage].mult : d.mult;
-        let mobHp = Math.floor((30 + 12 * currentMult) * 10 * diffMult);
-        let mobAtk = Math.floor((7 + 2.2 * currentMult) * 2 * diffMult);
-        let mobDef = Math.floor(currentMult * 2 * diffMult);
+        let mobHp = Math.floor((30 + 12 * currentMult) * 10 * diffMult * (d.id >= 4 ? 2 : 1));
+let mobAtk = Math.floor((7 + 2.2 * currentMult) * 2 * diffMult * (d.id >= 4 ? 2.5 : 1));
+let mobDef = Math.floor(currentMult * 2 * diffMult * (d.id >= 4 ? 2 : 1));
         if (spec.archer) mobAtk = Math.floor(mobAtk * 1.5);
 
         party.enemies.push({
@@ -1990,9 +1990,9 @@ function spawnBoss(party) {
     const d = party.dungeonData;
     const diffMult = party.difficulty === 'gold' ? 4 : (party.difficulty === 'silver' ? 2 : 1);
     const currentMult = (d.stages && d.stages[party.currentStage]) ? d.stages[party.currentStage].mult : d.mult;
-    let bossHp = Math.floor((150 + 70 * currentMult) * 2.3 * 10 * diffMult);
-    let bossAtk = Math.floor((12 + 5.5 * currentMult) * 1.55 * 2 * diffMult);
-    let bossDef = Math.floor((4 + 2.5 * currentMult) * 1.3 * diffMult);
+    let bossHp = Math.floor((150 + 70 * currentMult) * 2.3 * 10 * diffMult * (d.id >= 4 ? 2 : 1));
+let bossAtk = Math.floor((12 + 5.5 * currentMult) * 1.55 * 2 * diffMult * (d.id >= 4 ? 3 : 1));
+let bossDef = Math.floor((4 + 2.5 * currentMult) * 1.3 * diffMult * (d.id >= 4 ? 2 : 1));
     const stageData = d.stages ? d.stages[party.currentStage || 0] : null;
     const bossName = stageData ? stageData.boss : d.boss;
     const bossIcon = stageData ? stageData.bicon : d.bicon;

@@ -1996,9 +1996,21 @@ function spawnBoss(party) {
     const stageData = d.stages ? d.stages[party.currentStage || 0] : null;
     const bossName = stageData ? stageData.boss : d.boss;
     const bossIcon = stageData ? stageData.bicon : d.bicon;
+    const bossImg  = stageData ? (stageData.bossImage || d.bossImage) : d.bossImage;  // ⚡ новая строка
+
     if (stageData && stageData.healBoss) party.healBoss = true;
 
-    party.enemies = [{ id: Date.now() + Math.random(), name: bossName, icon: bossIcon, hp: bossHp, maxHp: bossHp, atk: bossAtk, def: bossDef, lvl: (party.members[0] ? (party.members[0].lvl || 1) : 1) + 3, dead: false, boss: true, gold: 100, xp: 50, count: 1 }];
+    party.enemies = [{
+        id: Date.now() + Math.random(),
+        name: bossName,
+        icon: bossIcon,
+        img: bossImg,                       // ⚡ передаём картинку
+        hp: bossHp, maxHp: bossHp,
+        atk: bossAtk, def: bossDef,
+        lvl: (party.members[0] ? (party.members[0].lvl || 1) : 1) + 3,
+        dead: false, boss: true,
+        gold: 100, xp: 50, count: 1
+    }];
     party.bossPhase = true; party.bossTurn = 0;
     broadcastToParty(party, 'boss_spawned', { boss: party.enemies[0] });
 }

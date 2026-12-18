@@ -2220,6 +2220,6 @@ function broadcastToParty(party, event, data) {
     }
     safeEmit(party.id, event, cleanData);
 }
-
+require('./pvp.js')(io, { players, savePlayer, supabase, loadPlayer: wbLoadPlayer, ADMIN_IDS });
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, '0.0.0.0', () => console.log(`Сервер запущен на порту ${PORT}`));

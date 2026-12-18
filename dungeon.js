@@ -1,4 +1,4 @@
-// dungeons.js (СЕРВЕРНЫЙ — для Node.js / Render)
+// dungeon.js (СЕРВЕРНЫЙ — для Node.js / Render)
 const DUNGEONS = [
     { id: 1, name: 'Тёмные катакомбы', img:'dungeon_1.jpg', icon:'⚰️', reqLvl: 1, mult: 1, count: 10,
       bg:'img/arena.jpg',
@@ -20,7 +20,16 @@ const DUNGEONS = [
       bossNote:'Призывает крыс каждые 3 хода.'
     },
     { id: 2, name: 'Забытые шахты', img:'dungeon_2.jpg', icon:'⛏️', reqLvl: 3, mult: 1.7, count: 12,
-      bg:'img/arena.jpg', mobImages:{}, bossImage:'',
+      bg:'img/arena.jpg',
+      mobImages:{
+        'Гоблин-вор':'img/mob_d2_goblin.png',
+        'Каменный голем':'img/mob_d2_golem.png',
+        'Паук-ядерник':'img/mob_d2_spider.png',
+        'Гнолл':'img/mob_d2_gnoll.png',
+        'Теневой змей':'img/mob_d2_snake.png'
+      },
+      bossImage:'img/boss_d2_goblin_king.png',
+      bossMobImages:{},
       mobs: ['Гоблин-вор', 'Каменный голем', 'Паук-ядерник', 'Гнолл', 'Теневой змей'],
       micons: ['👺', '🗿', '🕷️', '👹', '🐍'],
       waves: [{count:2,note:'Воры и гноллы.'}, {count:3,note:'Голем.'}, {count:4,note:'Змей.'}],
@@ -30,7 +39,16 @@ const DUNGEONS = [
       bossNote:'Прячется за големами.'
     },
     { id: 3, name: 'Логово разбойников', img:'dungeon_3.jpg', icon:'🏴‍☠️', reqLvl: 6, mult: 2.5, count: 14,
-      bg:'img/arena.jpg', mobImages:{}, bossImage:'',
+      bg:'img/arena.jpg',
+      mobImages:{
+        'Разбойник':'img/mob_d3_bandit.png',
+        'Наёмник':'img/mob_d3_mercenary.png',
+        'Бандит-лучник':'img/mob_d3_archer.png',
+        'Головорез':'img/mob_d3_thug.png',
+        'Плут':'img/mob_d3_rogue.png'
+      },
+      bossImage:'img/boss_d3_ataman.png',
+      bossMobImages:{},
       mobs: ['Разбойник', 'Наёмник', 'Бандит-лучник', 'Головорез', 'Плут'],
       micons: ['🗡️', '⚔️', '🏹', '🔨', '🎭'],
       waves: [{count:3,note:'Плуты.'}, {count:3,note:'Лучники!'}, {count:4,note:'Головорезы.'}],
@@ -40,7 +58,16 @@ const DUNGEONS = [
       bossNote:'Кровотечение.'
     },
     { id: 4, name: 'Расколотый храм', img:'dungeon_4.jpg', icon:'🕍', reqLvl: 9, mult: 3.5, count: 16,
-      bg:'img/arena.jpg', mobImages:{}, bossImage:'',
+      bg:'img/arena.jpg',
+      mobImages:{
+        'Тёмный жрец':'img/mob_d4_dark_priest.png',
+        'Ослеплённый паладин':'img/mob_d4_paladin.png',
+        'Служитель тьмы':'img/mob_d4_cultist.png',
+        'Светлый элементаль':'img/mob_d4_elemental.png',
+        'Еретик':'img/mob_d4_heretic.png'
+      },
+      bossImage:'img/boss_d4_bishop.png',
+      bossMobImages:{},
       mobs: ['Тёмный жрец', 'Ослеплённый паладин', 'Служитель тьмы', 'Светлый элементаль', 'Еретик'],
       micons: ['🧙', '🛡️', '👤', '✨', '🔥'],
       waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}],
@@ -48,12 +75,21 @@ const DUNGEONS = [
       blurb:'Здесь свет и тьма слились в битве.', lore:'Осквернённый храм.',
       abilities:{'Тёмный жрец':'Лечит тьму.','Ослеплённый паладин':'Высокая защита.','Служитель тьмы':'Высокий урон.','Светлый элементаль':'Взрывается.','Еретик':'Проклинает.'},
       stages: [
-        {name:'Этап 1: Врата Света', mult:3.5, boss:'Падший епископ', bicon:'⛪', note:'Осквернитель света.'},
-        {name:'Этап 2: Логово Тьмы', mult:4.0, boss:'Владыка Бездны', bicon:'👁️', note:'Сама тьма.'}
+        {name:'Этап 1: Врата Света', mult:3.5, boss:'Падший епископ', bicon:'⛪', bossImage:'img/boss_d4_bishop.png', note:'Осквернитель света.'},
+        {name:'Этап 2: Логово Тьмы', mult:4.0, boss:'Владыка Бездны', bicon:'👁️', bossImage:'img/boss_d4_abyss_lord.png', note:'Сама тьма.'}
       ]
     },
     { id: 5, name: 'Огненные глубины', img:'dungeon_5.jpg', icon:'🌋', reqLvl: 12, mult: 4.0, count: 16,
-      bg:'img/arena.jpg', mobImages:{}, bossImage:'',
+      bg:'img/arena.jpg',
+      mobImages:{
+        'Лавовый элементаль':'img/mob_d5_lava_elemental.png',
+        'Ифрит':'img/mob_d5_efreet.png',
+        'Огненный змей':'img/mob_d5_fire_snake.png',
+        'Демон':'img/mob_d5_demon.png',
+        'Пепельный голем':'img/mob_d5_ash_golem.png'
+      },
+      bossImage:'img/boss_d5_flame_lord.png',
+      bossMobImages:{},
       mobs: ['Лавовый элементаль', 'Ифрит', 'Огненный змей', 'Демон', 'Пепельный голем'],
       micons: ['🔥', '👺', '🐍', '😈', '🗿'],
       waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}],
@@ -61,13 +97,22 @@ const DUNGEONS = [
       blurb:'Всё горит.', lore:'Дыхание древнего дракона.',
       abilities:{'Лавовый элементаль':'Взрывается.','Ифрит':'Ожоги.','Огненный змей':'Быстрый.','Демон':'Высокий урон.','Пепельный голем':'Очень живучий.'},
       stages: [
-        {name:'Этап 1: Пламя', mult:4.0, boss:'Повелитель Пламени', bicon:'🐉', note:'Призывает элементалей.'},
-        {name:'Этап 2: Вечная мерзлота', mult:4.5, boss:'Ледяная Королева', bicon:'❄️', note:'Замораживает.'},
-        {name:'Этап 3: Гнев Небес', mult:5.0, boss:'Повелитель Грозы', bicon:'⚡', note:'Бьёт молниями.'}
+        {name:'Этап 1: Пламя', mult:4.0, boss:'Повелитель Пламени', bicon:'🐉', bossImage:'img/boss_d5_flame_lord.png', note:'Призывает элементалей.'},
+        {name:'Этап 2: Вечная мерзлота', mult:4.5, boss:'Ледяная Королева', bicon:'❄️', bossImage:'img/boss_d5_ice_queen.png', note:'Замораживает.'},
+        {name:'Этап 3: Гнев Небес', mult:5.0, boss:'Повелитель Грозы', bicon:'⚡', bossImage:'img/boss_d5_storm_lord.png', note:'Бьёт молниями.'}
       ]
     },
     { id: 6, name: 'Руины цивилизации', img:'dungeon_6.jpg', icon:'🏛️', reqLvl: 15, mult: 4.5, count: 18,
-      bg:'img/arena.jpg', mobImages:{}, bossImage:'',
+      bg:'img/arena.jpg',
+      mobImages:{
+        'Древний страж':'img/mob_d6_guardian.png',
+        'Мумия':'img/mob_d6_mummy.png',
+        'Проклятый идол':'img/mob_d6_idol.png',
+        'Каменная горгулья':'img/mob_d6_gargoyle.png',
+        'Дух-хранитель':'img/mob_d6_spirit.png'
+      },
+      bossImage:'img/boss_d6_emperor.png',
+      bossMobImages:{},
       mobs: ['Древний страж', 'Мумия', 'Проклятый идол', 'Каменная горгулья', 'Дух-хранитель'],
       micons: ['🗿', '🧟', '🗿', '🦇', '👻'],
       waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}],
@@ -75,13 +120,22 @@ const DUNGEONS = [
       blurb:'Забытые залы.', lore:'Здесь спали древние цари.',
       abilities:{'Древний страж':'Высокая броня.','Мумия':'Яд.','Проклятый идол':'Отражает урон.','Каменная горгулья':'Медленный.','Дух-хранитель':'Уклоняется.'},
       stages: [
-        {name:'Этап 1: Залы', mult:4.5, boss:'Каменный Колосс', bicon:'🗿', note:'Огромное HP.'},
-        {name:'Этап 2: Усыпальница', mult:5.0, boss:'Жрец-Мумия', bicon:'🧟', note:'Проклинает.'},
-        {name:'Этап 3: Трон', mult:5.5, boss:'Первый Император', bicon:'👑', note:'Воскрешает стражей.'}
+        {name:'Этап 1: Залы', mult:4.5, boss:'Каменный Колосс', bicon:'🗿', bossImage:'img/boss_d6_stone_colossus.png', note:'Огромное HP.'},
+        {name:'Этап 2: Усыпальница', mult:5.0, boss:'Жрец-Мумия', bicon:'🧟', bossImage:'img/boss_d6_mummy_priest.png', note:'Проклинает.'},
+        {name:'Этап 3: Трон', mult:5.5, boss:'Первый Император', bicon:'👑', bossImage:'img/boss_d6_emperor.png', note:'Воскрешает стражей.'}
       ]
     },
     { id: 7, name: 'Замок вампиров', img:'dungeon_7.jpg', icon:'🏰', reqLvl: 18, mult: 5.0, count: 20,
-      bg:'img/arena.jpg', mobImages:{}, bossImage:'',
+      bg:'img/arena.jpg',
+      mobImages:{
+        'Вампир-слуга':'img/mob_d7_vampire_servant.png',
+        'Кровавая дева':'img/mob_d7_blood_maiden.png',
+        'Призрак замка':'img/mob_d7_ghost.png',
+        'Гарпия':'img/mob_d7_harpy.png',
+        'Упырь':'img/mob_d7_ghoul.png'
+      },
+      bossImage:'img/boss_d7_nosferatu.png',
+      bossMobImages:{},
       mobs: ['Вампир-слуга', 'Кровавая дева', 'Призрак замка', 'Гарпия', 'Упырь'],
       micons: ['🧛', '👩‍🦰', '👻', '🦅', '🧟'],
       waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}],
@@ -89,12 +143,21 @@ const DUNGEONS = [
       blurb:'Кровавые пиры.', lore:'Вечный мрак окутал эти стены.',
       abilities:{'Вампир-слуга':'Крадёт HP.','Кровавая дева':'Очаровывает.','Призрак замка':'Уклоняется.','Гарпия':'Быстрая.','Упырь':'Яд.'},
       stages: [
-        {name:'Этап 1: Врата', mult:5.0, boss:'Мажордом-Упырь', bicon:'🧟', note:'Отравляет.'},
-        {name:'Этап 2: Бальный зал', mult:5.5, boss:'Граф Носферату', bicon:'🧛‍♂️', note:'Хилится каждый ход!', healBoss:true}
+        {name:'Этап 1: Врата', mult:5.0, boss:'Мажордом-Упырь', bicon:'🧟', bossImage:'img/boss_d7_ghoul_butler.png', note:'Отравляет.'},
+        {name:'Этап 2: Бальный зал', mult:5.5, boss:'Граф Носферату', bicon:'🧛‍♂️', bossImage:'img/boss_d7_nosferatu.png', note:'Хилится каждый ход!', healBoss:true}
       ]
     },
     { id: 8, name: 'Сердце Теней', img:'dungeon_8.jpg', icon:'💀', reqLvl: 21, mult: 5.5, count: 22,
-      bg:'img/arena.jpg', mobImages:{}, bossImage:'',
+      bg:'img/arena.jpg',
+      mobImages:{
+        'Теневой охотник':'img/mob_d8_shadow_hunter.png',
+        'Призрак':'img/mob_d8_wraith.png',
+        'Лич':'img/mob_d8_lich.png',
+        'Страж бездны':'img/mob_d8_abyss_guard.png',
+        'Некромант':'img/mob_d8_necromancer.png'
+      },
+      bossImage:'img/boss_d8_shadow_lord.png',
+      bossMobImages:{},
       mobs: ['Теневой охотник', 'Призрак', 'Лич', 'Страж бездны', 'Некромант'],
       micons: ['👤', '👻', '💀', '🛡️', '🧙'],
       waves: [{count:2,note:'Волна 1'}, {count:3,note:'Волна 2'}],
@@ -102,9 +165,9 @@ const DUNGEONS = [
       blurb:'Финальное испытание.', lore:'Источник нечисти.',
       abilities:{'Теневой охотник':'Отражает урон.','Призрак':'Уклоняется.','Лич':'Проклинает.','Страж бездны':'Огромное HP.','Некромант':'Воскрешает.'},
       stages: [
-        {name:'Этап 1: Преддверие', mult:5.5, boss:'Страж Бездны', bicon:'🛡️', note:'Высокая защита.'},
-        {name:'Этап 2: Костяной трон', mult:6.0, boss:'Король-Лич', bicon:'☠️', note:'Призывает скелетов.'},
-        {name:'Этап 3: Бездна', mult:6.5, boss:'Владыка Теней', bicon:'💀', note:'Разделяется на 3 копии.'}
+        {name:'Этап 1: Преддверие', mult:5.5, boss:'Страж Бездны', bicon:'🛡️', bossImage:'img/boss_d8_abyss_guard.png', note:'Высокая защита.'},
+        {name:'Этап 2: Костяной трон', mult:6.0, boss:'Король-Лич', bicon:'☠️', bossImage:'img/boss_d8_lich_king.png', note:'Призывает скелетов.'},
+        {name:'Этап 3: Бездна', mult:6.5, boss:'Владыка Теней', bicon:'💀', bossImage:'img/boss_d8_shadow_lord.png', note:'Разделяется на 3 копии.'}
       ]
     }
 ];

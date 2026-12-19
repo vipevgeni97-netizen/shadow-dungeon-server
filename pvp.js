@@ -1,14 +1,3 @@
-// pvp.js — СЕРВЕРНЫЙ МОДУЛЬ PvP: «Арена» (дуэли 1×1) и «Поле битвы» (война рас)
-// ---------------------------------------------------------------------------------
-// Подключение (server.js), ОДНА строка — после объявления players / savePlayer / wbLoadPlayer / ADMIN_IDS,
-// например прямо перед `const PORT = ...`:
-//
-//     require('./pvp.js')(io, { players, savePlayer, supabase, loadPlayer: wbLoadPlayer, ADMIN_IDS });
-//
-// Модуль сам вешает свои обработчики на каждое новое соединение (событиями с префиксом `pvp:`),
-// ничего в остальном коде сервера менять не нужно. Данные игрока хранятся в p.pvp (сохраняются вместе
-// с профилем через savePlayer, отдельных таблиц в базе не требуется).
-// ---------------------------------------------------------------------------------
 'use strict';
 
 const { calcStats, CLASSES, RACES } = require('./gameData.js');
@@ -18,78 +7,66 @@ module.exports = function initPvp(io, ctx) {
     const loadPlayer = ctx.loadPlayer || (async (id) => players[id]);
     const ADMIN_IDS = ctx.ADMIN_IDS || [];
 
-    // =============================================================================
-    // НАСТРОЙКИ (всё, что хочется подкрутить по балансу — здесь)
-    // =============================================================================
     const CFG = {
         START_RATING: 1000,
-        K_PLACEMENT: 48,            // коэффициент Эло в первых боях
+        K_PLACEMENT: 48,
         K_NORMAL: 32,
         PLACEMENT_GAMES: 10,
-
-        ARENA_MIN_LVL: 2,           // мин. уровень для арены
-        BF_MIN_LVL: 2,              // мин. уровень для поля битвы
-
-        DUEL_MAX_MS: 120000,        // максимальная длительность дуэли
+        ARENA_MIN_LVL: 2,
+        BF_MIN_LVL: 2,
+        DUEL_MAX_MS: 120000,
         DUEL_DISCONNECT_GRACE: 20000,
-        PVP_DMG_MULT: 3,            // множитель урона на арене (иначе бои слишком длинные)
-        BF_DMG_MULT: 2.2,           // множитель урона на поле битвы
-        ATTACK_INTERVAL: 700,       // мин. пауза между обычными атаками
-        GCD: 600,                   // пауза между любыми действиями
-        FATIGUE_MS: 4000,           // как в подземелье: удар «по кнопке» слабее, если бить слишком часто
-
-        QUEUE_RANGE_START: 150,     // допустимая разница рейтинга в начале поиска
-        QUEUE_RANGE_STEP: 75,       // расширение диапазона...
-        QUEUE_STEP_MS: 10000,       // ...каждые N мс
+        PVP_DMG_MULT: 3,
+        BF_DMG_MULT: 2.2,
+        ATTACK_INTERVAL: 700,
+        GCD: 600,
+        FATIGUE_MS: 4000,
+        QUEUE_RANGE_START: 150,
+        QUEUE_RANGE_STEP: 75,
+        QUEUE_STEP_MS: 10000,
         QUEUE_RANGE_MAX: 800,
         QUEUE_TIMEOUT: 120000,
-
-        SAME_OPP_WINDOW: 60 * 60 * 1000,   // анти-накрутка: одна пара игроков
-        SAME_OPP_MAX: 3,                   // после 3 боёв за час рейтинг и награды не меняются
-        DAILY_REWARDED_FIGHTS: 20,         // рейтинговых боёв в сутки с наградой
+        QUEUE_BOT_AFTER: 15000,
+        SAME_OPP_WINDOW: 60 * 60 * 1000,
+        SAME_OPP_MAX: 3,
+        DAILY_REWARDED_FIGHTS: 20,
         FIRST_WIN_COINS: 20,
-        PRACTICE_DAILY_REWARDS: 5,         // тренировочных побед в сутки с наградой
-
+        PRACTICE_DAILY_REWARDS: 5,
         BF_RESPAWN_MS: 12000,
-        BF_PROTECT_MS: 5000,               // защита после возрождения
-        BF_REGEN_DELAY: 6000,              // регенерация вне боя
+        BF_PROTECT_MS: 5000,
+        BF_REGEN_DELAY: 6000,
         BF_STATE_MS: 1000,
         BF_FEED_MAX: 14,
         BF_KILL_POINTS: 10,
         BF_ASSIST_POINTS: 4,
-        BF_FARM_WINDOW: 10 * 60 * 1000,    // защита от фарма одной жертвы
+        BF_FARM_WINDOW: 10 * 60 * 1000,
         BF_DAILY_COIN_CAP: 60,
-        BF_MIN_HONOR_REWARD: 30,           // сколько чести нужно набить за день, чтобы получить награду войны
-
-        SEASON_SOFT_RESET: 0.5,            // в начале сезона рейтинг сжимается к 1000 наполовину
+        BF_MIN_HONOR_REWARD: 30,
+        SEASON_SOFT_RESET: 0.5,
     };
 
     const LEAGUES = [
-        { id: 'bronze',   name: 'Бронза',   icon: '🥉', min: 0,    title: 'Новобранец' },
-        { id: 'silver',   name: 'Серебро',  icon: '🥈', min: 1100, title: 'Боец' },
-        { id: 'gold',     name: 'Золото',   icon: '🥇', min: 1300, title: 'Гладиатор' },
-        { id: 'platinum', name: 'Платина',  icon: '💠', min: 1500, title: 'Чемпион' },
-        { id: 'diamond',  name: 'Алмаз',    icon: '💎', min: 1700, title: 'Мастер арены' },
-        { id: 'legend',   name: 'Легенда',  icon: '👑', min: 1900, title: 'Легенда арены' }
+        { id: 'bronze', name: 'Бронза', icon: '🥉', min: 0, title: 'Новобранец' },
+        { id: 'silver', name: 'Серебро', icon: '🥈', min: 1100, title: 'Боец' },
+        { id: 'gold', name: 'Золото', icon: '🥇', min: 1300, title: 'Гладиатор' },
+        { id: 'platinum', name: 'Платина', icon: '💠', min: 1500, title: 'Чемпион' },
+        { id: 'diamond', name: 'Алмаз', icon: '💎', min: 1700, title: 'Мастер арены' },
+        { id: 'legend', name: 'Легенда', icon: '👑', min: 1900, title: 'Легенда арены' }
     ];
 
-    // Магазин арены (за «Знаки арены»)
     const SHOP = [
-        { id: 'pot_hp5',        name: 'Зелья HP ×5',            icon: '🧪', cost: 25,  kind: 'potion', potion: 'hp', qty: 5 },
-        { id: 'pot_mp5',        name: 'Зелья MP ×5',            icon: '🔷', cost: 25,  kind: 'potion', potion: 'mp', qty: 5 },
-        { id: 'chest_silver',   name: 'Серебряная шкатулка',    icon: '📦', cost: 120, kind: 'chest', tier: 1, img: 'chest_silver.png' },
-        { id: 'chest_gold',     name: 'Золотая шкатулка',       icon: '🏆', cost: 300, kind: 'chest', tier: 2, img: 'chest_gold.png' },
-        { id: 'title_gladiator',  name: 'Титул «Гладиатор»',     icon: '🎖️', cost: 200, kind: 'title', title: 'Гладиатор' },
-        { id: 'title_conqueror',  name: 'Титул «Покоритель арены»', icon: '🎖️', cost: 500, kind: 'title', title: 'Покоритель арены' },
-        { id: 'title_scourge',    name: 'Титул «Бич рас»',       icon: '🎖️', cost: 800, kind: 'title', title: 'Бич рас' }
+        { id: 'pot_hp5', name: 'Зелья HP ×5', icon: '🧪', cost: 25, kind: 'potion', potion: 'hp', qty: 5 },
+        { id: 'pot_mp5', name: 'Зелья MP ×5', icon: '🔷', cost: 25, kind: 'potion', potion: 'mp', qty: 5 },
+        { id: 'chest_silver', name: 'Серебряная шкатулка', icon: '📦', cost: 120, kind: 'chest', tier: 1, img: 'chest_silver.png' },
+        { id: 'chest_gold', name: 'Золотая шкатулка', icon: '🏆', cost: 300, kind: 'chest', tier: 2, img: 'chest_gold.png' },
+        { id: 'title_gladiator', name: 'Титул «Гладиатор»', icon: '🎖️', cost: 200, kind: 'title', title: 'Гладиатор' },
+        { id: 'title_conqueror', name: 'Титул «Покоритель арены»', icon: '🎖️', cost: 500, kind: 'title', title: 'Покоритель арены' },
+        { id: 'title_scourge', name: 'Титул «Бич рас»', icon: '🎖️', cost: 800, kind: 'title', title: 'Бич рас' }
     ];
 
     const BUFF_VALUES = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
     const RACE_KEYS = Object.keys(RACES);
 
-    // =============================================================================
-    // ВРЕМЯ, СЕЗОНЫ
-    // =============================================================================
     const now = () => Date.now();
     const dayKey = (t) => new Date(t || now()).toISOString().slice(0, 10);
     const nextMidnightUTC = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1); };
@@ -103,7 +80,7 @@ module.exports = function initPvp(io, ctx) {
         const week = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
         return d.getUTCFullYear() + '-W' + String(week).padStart(2, '0');
     }
-    function seasonEndsAt() {                       // следующий понедельник 00:00 UTC
+    function seasonEndsAt() {
         const t = new Date();
         const d = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()));
         const dayNum = d.getUTCDay() || 7;
@@ -112,17 +89,14 @@ module.exports = function initPvp(io, ctx) {
     }
     const seasonNow = () => isoWeekId();
 
-    // =============================================================================
-    // ПРОФИЛЬ PvP ИГРОКА (p.pvp)
-    // =============================================================================
     function leagueOf(r) { let l = LEAGUES[0]; for (const x of LEAGUES) if (r >= x.min) l = x; return l; }
     function nextLeagueOf(r) { return LEAGUES.find(x => x.min > r) || null; }
 
     function freshPvp() {
         return {
             rating: CFG.START_RATING, bestRating: CFG.START_RATING,
-            games: 0, wins: 0, losses: 0, draws: 0, streak: 0, bestStreak: 0,   // за всё время
-            sGames: 0, sWins: 0, sLosses: 0,                                      // за сезон
+            games: 0, wins: 0, losses: 0, draws: 0, streak: 0, bestStreak: 0,
+            sGames: 0, sWins: 0, sLosses: 0,
             coins: 0, honor: 0, totalHonor: 0, warKills: 0, warDeaths: 0,
             seasonId: seasonNow(), title: null, titles: [],
             daily: { date: '', rated: 0, firstWin: false, practice: 0, bfCoins: 0 },
@@ -145,9 +119,6 @@ module.exports = function initPvp(io, ctx) {
         return pv;
     }
 
-    // =============================================================================
-    // ТУРНИРНАЯ ТАБЛИЦА (в памяти, строится из профилей)
-    // =============================================================================
     const ladder = new Map();
     function ladderTouch(p) {
         const pv = p.pvp; if (!pv) return;
@@ -182,7 +153,6 @@ module.exports = function initPvp(io, ctx) {
         } catch (e) { console.error('⚔️ PvP: ошибка загрузки рейтинга:', e.message); }
     }
 
-    // Отложенное сохранение (чтобы не писать в базу на каждый удар)
     const dirty = new Set();
     function markDirty(p) { if (p && p.charId) dirty.add(p.charId); }
     async function flushDirty() {
@@ -190,10 +160,7 @@ module.exports = function initPvp(io, ctx) {
         for (const id of ids) { const p = players[id]; if (p) { try { await savePlayer(p); } catch (e) {} } }
     }
 
-    // =============================================================================
-    // СОКЕТЫ / ИГРОКИ ОНЛАЙН
-    // =============================================================================
-    const byChar = new Map();   // charId -> socket
+    const byChar = new Map();
     function socketOf(id) {
         const s = byChar.get(id);
         if (s && s.connected && s.data.charId === id) return s;
@@ -203,9 +170,6 @@ module.exports = function initPvp(io, ctx) {
     function emitTo(id, ev, data) { const s = socketOf(id); if (s) s.emit(ev, data); }
     function toast(id, text) { emitTo(id, 'toast', text); }
 
-    // =============================================================================
-    // БОЕВОЙ ДВИЖОК (общий для арены и поля битвы)
-    // =============================================================================
     function kindOf(sk) {
         if (sk.type === 'buff') return 'buff';
         if (sk.type === 'dot') return 'dot';
@@ -260,12 +224,10 @@ module.exports = function initPvp(io, ctx) {
         return { dmg: Math.max(1, Math.round(total * scale)), crit };
     }
 
-    // Ограничения и применение действия. Возвращает { ok, err, hits:[{target,dmg,crit}], self:{kind,amount}, skill }
-    // targets: массив возможных целей (для aoe в дуэли — одна, на поле битвы — до 3)
     function executeAction(actor, targets, action, skillId, dmgMult) {
         const t = now();
         if (actor.hp <= 0) return { ok: false, err: 'Вы повержены' };
-        if (t < actor.gcdUntil) return { ok: false, err: null };   // слишком часто — молча игнорируем
+        if (t < actor.gcdUntil) return { ok: false, err: null };
         const out = { ok: true, hits: [], self: null, skill: null };
 
         if (action === 'attack') {
@@ -280,7 +242,6 @@ module.exports = function initPvp(io, ctx) {
             return out;
         }
 
-        // умение
         const sk = actor.skills.find(s => s.id === skillId);
         if (!sk) return { ok: false, err: 'Умение не найдено' };
         if (sk.locked) return { ok: false, err: 'Умение не открыто' };
@@ -302,7 +263,7 @@ module.exports = function initPvp(io, ctx) {
         } else if (sk.kind === 'aoe') {
             const mult = sk.mult * (1 + 0.15 * (lvl - 1));
             const list = targets.slice(0, 3);
-            list.forEach((tg, i) => {
+            list.forEach((tg) => {
                 const r = rollDamage(actor, tg, mult, sk.hits, dmgMult * (list.length > 1 ? 0.7 : 1));
                 out.hits.push({ target: tg, dmg: r.dmg, crit: r.crit });
             });
@@ -322,7 +283,7 @@ module.exports = function initPvp(io, ctx) {
             const dur = (10 + lvl * 5) * 1000;
             if (sk.buff === 'hp') {
                 const val = Math.round((sk.val || 200) * (1 + 0.2 * (lvl - 1)));
-                if (actor.buffs.hpUntil > t) { actor.maxHp -= actor.buffs.hp; }       // обновление баффа, а не накопление
+                if (actor.buffs.hpUntil > t) { actor.maxHp -= actor.buffs.hp; }
                 actor.buffs.hp = val; actor.buffs.hpUntil = t + dur;
                 actor.maxHp += val; actor.hp = Math.min(actor.maxHp, actor.hp + val);
                 out.self = { kind: 'buff', buff: 'hp', amount: val };
@@ -335,8 +296,6 @@ module.exports = function initPvp(io, ctx) {
         return out;
     }
 
-    // Периодические эффекты бойца: dot, регенерация маны, окончание баффов.
-    // Возвращает список урона от dot: [{ dmg, fromId, name }]
     function tickCombatant(c, regenHpPct) {
         const t = now(); const dotHits = [];
         c.dots = c.dots.filter(d => {
@@ -376,12 +335,9 @@ module.exports = function initPvp(io, ctx) {
         return o;
     }
 
-    // =============================================================================
-    // АРЕНА: ОЧЕРЕДЬ, ДУЭЛИ
-    // =============================================================================
-    const queue = [];                    // { id, joinedAt }
-    const activeDuels = new Map();       // duelId -> duel
-    const playerDuel = new Map();        // charId -> duelId
+    const queue = [];
+    const activeDuels = new Map();
+    const playerDuel = new Map();
     let duelSeq = 1;
 
     const inBf = (id) => bf.players.has(id);
@@ -399,7 +355,6 @@ module.exports = function initPvp(io, ctx) {
 
     function matchmake() {
         const t = now();
-        // тайм-аут
         for (let i = queue.length - 1; i >= 0; i--) {
             if (t - queue[i].joinedAt > CFG.QUEUE_TIMEOUT) {
                 const id = queue[i].id; queue.splice(i, 1);
@@ -425,11 +380,28 @@ module.exports = function initPvp(io, ctx) {
                 startDuel(players[A.id], players[best.id], 'ranked');
             }
         }
+        for (let i = queue.length - 1; i >= 0; i--) {
+            const q = queue[i];
+            if (t - q.joinedAt < CFG.QUEUE_BOT_AFTER) continue;
+            const p = players[q.id];
+            queue.splice(i, 1);
+            emitTo(q.id, 'pvp:queue_state', { inQueue: false });
+            if (p) {
+                toast(q.id, '🤖 Соперник не найден — начинается бой с ботом (без рейтинга)');
+                startDuel(p, null, 'bot');
+            }
+        }
     }
 
     function botFor(p) {
         const names = ['Страж арены', 'Тренировочный воин', 'Теневой двойник', 'Железный гладиатор'];
-        const c = makeCombatant(p, { id: 'bot_' + duelSeq + '_' + Math.floor(Math.random() * 1000), name: names[Math.floor(Math.random() * names.length)], hpScale: 0.9, atkScale: 0.85, isBot: true });
+        const races = Object.keys(RACES).filter(r => r !== p.race);
+        const botRace = races.length ? races[Math.floor(Math.random() * races.length)] : p.race;
+        const c = makeCombatant(p, {
+            id: 'bot_' + duelSeq + '_' + Math.floor(Math.random() * 1000),
+            name: names[Math.floor(Math.random() * names.length)],
+            race: botRace, hpScale: 0.9, atkScale: 0.85, isBot: true
+        });
         c.botNextAct = now() + 2500;
         return c;
     }
@@ -445,7 +417,6 @@ module.exports = function initPvp(io, ctx) {
         [a, b].forEach(c => {
             if (c.isBot) return;
             const opp = c === a ? b : a;
-            const pv = pvpOf(players[c.id]);
             const oppP = players[opp.id];
             emitTo(c.id, 'pvp:queue_state', { inQueue: false });
             emitTo(c.id, 'pvp:duel_start', {
@@ -537,7 +508,6 @@ module.exports = function initPvp(io, ctx) {
         broadcastDuel(duel);
     }
 
-    // ---- рейтинг ----
     function eloDelta(ra, rb, score, k) {
         const exp = 1 / (1 + Math.pow(10, (rb - ra) / 400));
         return Math.round(k * (score - exp));
@@ -551,7 +521,6 @@ module.exports = function initPvp(io, ctx) {
     function rememberOpp(pv, oppId) {
         const t = now();
         (pv.recent[oppId] = (pv.recent[oppId] || [])).push(t);
-        // чистим старые записи, чтобы объект не разрастался
         const keys = Object.keys(pv.recent);
         if (keys.length > 30) keys.forEach(k => { pv.recent[k] = (pv.recent[k] || []).filter(x => t - x < CFG.SAME_OPP_WINDOW); if (!pv.recent[k].length) delete pv.recent[k]; });
     }
@@ -565,7 +534,7 @@ module.exports = function initPvp(io, ctx) {
         const A = duel.f[duel.aId], B = duel.f[duel.bId];
         playerDuel.delete(A.id); playerDuel.delete(B.id);
 
-        const out = {};          // id -> результат для клиента
+        const out = {};
         const real = [A, B].filter(c => !c.isBot);
 
         if (duel.mode === 'ranked' && !A.isBot && !B.isBot) {
@@ -580,7 +549,6 @@ module.exports = function initPvp(io, ctx) {
                 let dB = eloDelta(pvB.rating, pvA.rating, 1 - scoreA, kB);
                 if (scoreA === 1) { dA = Math.max(1, dA); dB = Math.min(-1, dB); }
                 if (scoreA === 0) { dB = Math.max(1, dB); dA = Math.min(-1, dA); }
-                // бонус за серию побед
                 if (scoreA === 1 && pvA.streak >= 2) dA += Math.min(10, pvA.streak * 2);
                 if (scoreA === 0 && pvB.streak >= 2) dB += Math.min(10, pvB.streak * 2);
                 if (limited) { dA = 0; dB = 0; }
@@ -590,7 +558,6 @@ module.exports = function initPvp(io, ctx) {
                 ladderTouch(pA); ladderTouch(pB);
             }
         } else {
-            // тренировочный бой: рейтинг не меняется
             real.forEach(c => {
                 const p = players[c.id]; if (!p) return;
                 const pv = pvpOf(p);
@@ -621,7 +588,6 @@ module.exports = function initPvp(io, ctx) {
         else if (score === 0) { pv.losses++; pv.sLosses++; pv.streak = 0; }
         else pv.draws++;
 
-        // награды
         pv.daily.rated++;
         let silver = 0, coins = 0, firstWin = false;
         const capped = pv.daily.rated > CFG.DAILY_REWARDED_FIGHTS;
@@ -632,7 +598,6 @@ module.exports = function initPvp(io, ctx) {
         }
         giveSilver(p, silver); pv.coins += coins;
         const lg = leagueOf(pv.rating);
-        if (!pv.title) { /* титул по умолчанию берётся из лиги */ }
         return {
             result: score === 1 ? 'win' : score === 0 ? 'loss' : 'draw', reason, mode: 'ranked',
             delta: realDelta, oldRating, rating: pv.rating,
@@ -642,16 +607,14 @@ module.exports = function initPvp(io, ctx) {
         };
     }
 
-    // =============================================================================
-    // ПОЛЕ БИТВЫ: ВОЙНА РАС
-    // =============================================================================
     const bf = {
-        players: new Map(),                                        // charId -> запись
-        score: {}, kills: {},                                      // очки рас за сегодня
-        feed: [], history: [], allTimeWins: {},                    // история войн
-        dayStats: new Map(),                                       // charId -> { name, race, points, kills, honor }
-        killLog: new Map(),                                        // "killer:victim" -> [timestamps]
-        day: dayKey()
+        players: new Map(),
+        score: {}, kills: {},
+        feed: [], history: [], allTimeWins: {},
+        dayStats: new Map(),
+        killLog: new Map(),
+        day: dayKey(),
+        botsSpawned: false
     };
     RACE_KEYS.forEach(r => { bf.score[r] = 0; bf.kills[r] = 0; bf.allTimeWins[r] = 0; });
 
@@ -669,6 +632,46 @@ module.exports = function initPvp(io, ctx) {
         return s;
     }
 
+    function ensureBfBots(templateP) {
+        if (!templateP || bf.botsSpawned) return;
+        bf.botsSpawned = true;
+        const classes = Object.keys(CLASSES);
+        const perRace = 2;
+        RACE_KEYS.forEach((race, ri) => {
+            for (let i = 1; i <= perRace; i++) {
+                const id = 'bfbot_' + race + '_' + i;
+                if (bf.players.has(id)) continue;
+                let botP;
+                try { botP = JSON.parse(JSON.stringify(templateP)); } catch (e) { botP = {}; }
+                botP.charId = id;
+                botP.name = `${RACES[race].icon} ${RACES[race].name} #${i}`;
+                botP.race = race;
+                botP.cls = (classes.length && classes[(ri + i) % classes.length]) || templateP.cls;
+                botP.lvl = Math.max(CFG.BF_MIN_LVL, (templateP.lvl || CFG.BF_MIN_LVL)) + (i === 2 ? 1 : 0);
+                botP.equip = {};
+                botP.skillLv = {};
+                botP.skillCooldowns = {};
+                botP.buffs = {};
+                delete botP.inv; delete botP.mailbox; delete botP.pvp; delete botP.quests;
+                if (!botP.stats) botP.stats = { str: 10, agi: 10, int: 10, vit: 10, luck: 5 };
+                const cls = CLASSES[botP.cls];
+                if (cls && cls.skills) cls.skills.forEach(sk => { botP.skillLv[sk.id] = 1; });
+                let c;
+                try { c = makeCombatant(botP); } catch (e) { console.error('bf bot makeCombatant:', e.message); continue; }
+                const rec = {
+                    id, name: botP.name, race: botP.race, cls: botP.cls, lvl: botP.lvl,
+                    c, kills: 0, deaths: 0, assists: 0, points: 0, honorSession: 0,
+                    deadUntil: 0, protectedUntil: now() + CFG.BF_PROTECT_MS,
+                    dmgFrom: new Map(), joinedAt: now(),
+                    isBot: true, botPlayer: botP,
+                    botNextAct: now() + 2500 + Math.random() * 3000
+                };
+                bf.players.set(id, rec);
+            }
+        });
+        bfFeed('🤖 На поле битвы прибыли отряды наёмников!');
+    }
+
     function bfJoin(id) {
         const p = players[id]; if (!p) return;
         if (p.lvl < CFG.BF_MIN_LVL) return toast(id, '🏰 Поле битвы доступно с ' + CFG.BF_MIN_LVL + ' уровня');
@@ -681,10 +684,12 @@ module.exports = function initPvp(io, ctx) {
         const s = socketOf(id); if (s) s.join('pvp_bf');
         bfFeed(`${RACES[p.race].icon} ${p.name} вступил(а) в битву`);
         emitTo(id, 'pvp:bf_joined', { ok: true });
+        ensureBfBots(p);
         pushBfState(true);
     }
     function bfLeave(id, silent) {
         const rec = bf.players.get(id); if (!rec) return;
+        if (rec.isBot) return;
         bf.players.delete(id);
         const s = socketOf(id); if (s) s.leave('pvp_bf');
         if (!silent) { bfFeed(`${RACES[rec.race].icon} ${rec.name} покинул(а) поле`); emitTo(id, 'pvp:bf_left', { ok: true }); }
@@ -715,7 +720,7 @@ module.exports = function initPvp(io, ctx) {
         }
         const res = executeAction(rec.c, targets.map(r => r.c), action, data && data.skillId, CFG.BF_DMG_MULT);
         if (!res.ok) { if (res.err) toast(id, '⚔️ ' + res.err); return; }
-        rec.protectedUntil = 0;       // атака снимает защиту возрождения
+        rec.protectedUntil = 0;
         res.hits.forEach(h => {
             const victim = bf.players.get(h.target.id); if (!victim) return;
             const before = h.target.hp;
@@ -732,24 +737,64 @@ module.exports = function initPvp(io, ctx) {
         }
     }
 
+    function bfBotAct(rec) {
+        const t = now();
+        if (rec.deadUntil > t || rec.protectedUntil > t) return;
+        const enemies = [...bf.players.values()].filter(r =>
+            r.race !== rec.race && r.deadUntil <= t && r.protectedUntil <= t && r.c.hp > 0);
+        if (!enemies.length) { rec.botNextAct = t + 1500; return; }
+        const target = enemies[Math.floor(Math.random() * enemies.length)];
+        const ready = (s) => !s.locked && (rec.c.cds[s.id] || 0) <= t && rec.c.mp >= s.cost;
+        const heal = rec.c.skills.find(s => s.kind === 'heal' && ready(s));
+        const buff = rec.c.skills.find(s => s.kind === 'buff' && ready(s));
+        const dmgSkills = rec.c.skills.filter(s => (s.kind === 'damage' || s.kind === 'aoe' || s.kind === 'dot') && ready(s));
+        let action = 'attack', skillId = null, targets = [target.c];
+        if (heal && rec.c.hp < rec.c.maxHp * 0.45) { action = 'skill'; skillId = heal.id; }
+        else if (buff && Math.random() < 0.25) { action = 'skill'; skillId = buff.id; }
+        else if (dmgSkills.length && Math.random() < 0.55) {
+            const skObj = dmgSkills[Math.floor(Math.random() * dmgSkills.length)];
+            action = 'skill'; skillId = skObj.id;
+            if (skObj.kind === 'aoe') {
+                const others = enemies.filter(r => r.id !== target.id).slice(0, 2);
+                targets = [target.c, ...others.map(r => r.c)];
+            }
+        }
+        let res = executeAction(rec.c, targets, action, skillId, CFG.BF_DMG_MULT);
+        if (!res.ok) res = executeAction(rec.c, [target.c], 'attack', null, CFG.BF_DMG_MULT);
+        if (!res.ok) { rec.botNextAct = t + 1500; return; }
+        rec.protectedUntil = 0;
+        res.hits.forEach(h => {
+            const victim = bf.players.get(h.target.id); if (!victim) return;
+            const before = h.target.hp;
+            h.target.hp = Math.max(0, h.target.hp - h.dmg); h.target.lastHitAt = t;
+            const done = before - h.target.hp;
+            const prev = victim.dmgFrom.get(rec.id) || { dmg: 0, t };
+            victim.dmgFrom.set(rec.id, { dmg: prev.dmg + done, t });
+            if (!victim.isBot) emitTo(victim.id, 'pvp:bf_hit', { from: rec.name, dmg: h.dmg, crit: h.crit });
+            if (h.target.hp <= 0) bfKill(rec, victim);
+        });
+        rec.botNextAct = t + 2200 + Math.random() * 2500;
+    }
+
     function bfKill(killer, victim, byDot) {
         const t = now();
         victim.c.hp = 0; victim.c.dots = []; victim.deadUntil = t + CFG.BF_RESPAWN_MS; victim.deaths++;
         const vp = players[victim.id], kp = players[killer.id];
         if (vp) { const pv = pvpOf(vp); pv.warDeaths++; markDirty(vp); }
 
-        // анти-фарм одной жертвы
         const key = killer.id + ':' + victim.id;
         const arr = (bf.killLog.get(key) || []).filter(x => t - x < CFG.BF_FARM_WINDOW); arr.push(t); bf.killLog.set(key, arr);
         let factor = arr.length >= 4 ? 0 : arr.length === 3 ? 0.5 : 1;
-        if (victim.lvl + 10 < killer.lvl) factor *= 0.25;            // слишком слабая жертва
+        if (victim.lvl + 10 < killer.lvl) factor *= 0.25;
 
         const mult = balanceMult(killer.race);
         const points = Math.round(CFG.BF_KILL_POINTS * factor * mult);
         const honor = Math.round(10 * factor);
         bf.score[killer.race] += points; bf.kills[killer.race]++;
         killer.kills++; killer.points += points; killer.honorSession += honor;
-        const ds = dayStat(killer); ds.points += points; ds.kills++; ds.honor += honor;
+        if (!killer.isBot) {
+            const ds = dayStat(killer); ds.points += points; ds.kills++; ds.honor += honor;
+        }
 
         let silver = 0, coins = 0;
         if (kp) {
@@ -763,7 +808,6 @@ module.exports = function initPvp(io, ctx) {
             ladderTouch(kp); markDirty(kp);
         }
 
-        // помощники
         const assistIds = [];
         victim.dmgFrom.forEach((v, aid) => {
             if (aid === killer.id || t - v.t > 15000 || v.dmg < victim.c.maxHp * 0.25) return;
@@ -771,7 +815,9 @@ module.exports = function initPvp(io, ctx) {
             assistIds.push(aid);
             const ap = Math.round(CFG.BF_ASSIST_POINTS * factor * balanceMult(arec.race));
             bf.score[arec.race] += ap; arec.assists++; arec.points += ap;
-            const ads = dayStat(arec); ads.points += ap; ads.honor += Math.round(4 * factor);
+            if (!arec.isBot) {
+                const ads = dayStat(arec); ads.points += ap; ads.honor += Math.round(4 * factor);
+            }
             const apl = players[aid]; if (apl) { const apv = pvpOf(apl); const h = Math.round(4 * factor); apv.honor += h; apv.totalHonor += h; markDirty(apl); }
             emitTo(aid, 'pvp:bf_event', { kind: 'assist', text: '🤝 Помощь в убийстве ' + victim.name + ' (+' + ap + ' очк.)' });
         });
@@ -783,13 +829,21 @@ module.exports = function initPvp(io, ctx) {
     }
 
     function bfRespawn(rec) {
-        const p = players[rec.id];
-        rec.deadUntil = 0; rec.protectedUntil = now() + CFG.BF_PROTECT_MS;
-        if (p) {
-            const fresh = makeCombatant(p);
-            rec.c = fresh; rec.lvl = p.lvl; rec.race = p.race; rec.cls = p.cls; rec.name = p.name;
-        } else { rec.c.hp = rec.c.maxHp; rec.c.mp = rec.c.maxMp; }
-        emitTo(rec.id, 'pvp:bf_event', { kind: 'respawn', text: '✨ Вы возродились (защита ' + Math.round(CFG.BF_PROTECT_MS / 1000) + ' с)' });
+        const t = now();
+        rec.deadUntil = 0;
+        rec.protectedUntil = t + CFG.BF_PROTECT_MS;
+        if (rec.isBot) {
+            try { rec.c = makeCombatant(rec.botPlayer); }
+            catch (e) { rec.c.hp = rec.c.maxHp; rec.c.mp = rec.c.maxMp; rec.c.dots = []; }
+            rec.botNextAct = t + 2000 + Math.random() * 3000;
+        } else {
+            const p = players[rec.id];
+            if (p) {
+                const fresh = makeCombatant(p);
+                rec.c = fresh; rec.lvl = p.lvl; rec.race = p.race; rec.cls = p.cls; rec.name = p.name;
+            } else { rec.c.hp = rec.c.maxHp; rec.c.mp = rec.c.maxMp; rec.c.dots = []; }
+            emitTo(rec.id, 'pvp:bf_event', { kind: 'respawn', text: '✨ Вы возродились (защита ' + Math.round(CFG.BF_PROTECT_MS / 1000) + ' с)' });
+        }
     }
 
     function bfPublicRow(rec) {
@@ -798,7 +852,8 @@ module.exports = function initPvp(io, ctx) {
             id: rec.id, name: rec.name, race: rec.race, cls: rec.cls, lvl: rec.lvl,
             hp: Math.max(0, Math.round(rec.c.hp)), maxHp: rec.c.maxHp,
             dead: rec.deadUntil > t, protectedMs: Math.max(0, rec.protectedUntil - t),
-            points: rec.points, kills: rec.kills
+            points: rec.points, kills: rec.kills,
+            isBot: !!rec.isBot
         };
     }
     function bfYou(rec) {
@@ -822,14 +877,24 @@ module.exports = function initPvp(io, ctx) {
 
     function bfTick() {
         const t = now();
-        // смена суток — подведение итогов дня войны
         if (dayKey() !== bf.day) finishWarDay().catch(e => console.error('⚔️ PvP: итоги войны:', e.message));
+
+        let humans = 0;
+        bf.players.forEach(r => { if (!r.isBot) humans++; });
+        if (humans === 0 && bf.botsSpawned) {
+            [...bf.players.values()].filter(r => r.isBot).forEach(r => bf.players.delete(r.id));
+            bf.botsSpawned = false;
+        }
+
         bf.players.forEach(rec => {
-            // отключившихся убираем
-            if (!socketOf(rec.id)) { bfLeave(rec.id, true); return; }
+            if (!rec.isBot && !socketOf(rec.id)) { bfLeave(rec.id, true); return; }
             if (rec.deadUntil > 0) { if (t >= rec.deadUntil) bfRespawn(rec); return; }
             const dotHits = tickCombatant(rec.c, 0.03);
             dotHits.forEach(h => { if (rec.c.hp <= 0) { const k = bf.players.get(h.fromId); if (k && rec.deadUntil <= t) bfKill(k, rec, true); } });
+            if (rec.isBot && rec.deadUntil <= 0 && rec.c.hp > 0 && rec.protectedUntil <= t) {
+                if (!rec.botNextAct) rec.botNextAct = t + 2000 + Math.random() * 3000;
+                if (t >= rec.botNextAct) bfBotAct(rec);
+            }
         });
         pushBfState(false);
     }
@@ -852,7 +917,6 @@ module.exports = function initPvp(io, ctx) {
         return 'inv';
     }
 
-    // Итоги суток на поле битвы: награды расе-победителю и всем активным участникам
     async function finishWarDay() {
         const day = bf.day; bf.day = dayKey();
         const scores = Object.assign({}, bf.score);
@@ -889,14 +953,11 @@ module.exports = function initPvp(io, ctx) {
         }
     }
 
-    // =============================================================================
-    // СЕЗОН: награды за рейтинг и мягкий сброс
-    // =============================================================================
     let rolloverBusy = false;
     function seasonReward(rank, sGames) {
         if (sGames < CFG.PLACEMENT_GAMES) return null;
         if (rank === 1) return { chest: 3, coins: 500, title: 'Чемпион сезона' };
-        if (rank <= 3)  return { chest: 2, coins: 300, title: null };
+        if (rank <= 3) return { chest: 2, coins: 300, title: null };
         if (rank <= 10) return { chest: 1, coins: 150, title: null };
         return { chest: 0, coins: 50, title: null };
     }
@@ -909,7 +970,7 @@ module.exports = function initPvp(io, ctx) {
                 const e = stale[i];
                 const p = await loadPlayer(e.id); if (!p || !p.pvp) continue;
                 const pv = p.pvp;
-                if (pv.seasonId === cur) { ladderTouch(p); continue; }   // уже сброшен
+                if (pv.seasonId === cur) { ladderTouch(p); continue; }
                 const reward = seasonReward(i + 1, pv.sGames || 0);
                 const oldRating = pv.rating;
                 softReset(pv);
@@ -929,9 +990,6 @@ module.exports = function initPvp(io, ctx) {
         finally { rolloverBusy = false; }
     }
 
-    // =============================================================================
-    // ПРОФИЛЬ, РЕЙТИНГ, МАГАЗИН
-    // =============================================================================
     function sortedLadder(type) {
         const cur = seasonNow();
         const all = [...ladder.values()];
@@ -999,9 +1057,6 @@ module.exports = function initPvp(io, ctx) {
         emitTo(id, 'pvp:shop', shopList(id)); emitTo(id, 'pvp:profile', profileOf(id));
     }
 
-    // =============================================================================
-    // СОБЫТИЯ СОКЕТА
-    // =============================================================================
     io.on('connection', (socket) => {
         const me = () => socket.data.charId;
         const withPlayer = (fn) => (data) => {
@@ -1011,7 +1066,6 @@ module.exports = function initPvp(io, ctx) {
             try { return fn(id, p, data || {}); } catch (e) { console.error('⚔️ PvP ошибка:', e.message); }
         };
 
-        // Клиент зовёт при открытии раздела и при переподключении: возвращаем всё текущее состояние
         socket.on('pvp:get_state', withPlayer((id, p) => {
             pvpOf(p); ladderTouch(p);
             socket.emit('pvp:profile', profileOf(id));
@@ -1025,7 +1079,6 @@ module.exports = function initPvp(io, ctx) {
             socket.emit('pvp:queue_state', queueState(id));
         }));
 
-        // ---- арена ----
         socket.on('pvp:queue_join', withPlayer((id, p, d) => {
             if (p.lvl < CFG.ARENA_MIN_LVL) return toast(id, '⚔️ Арена доступна с ' + CFG.ARENA_MIN_LVL + ' уровня');
             if (playerDuel.has(id)) return toast(id, '⚔️ Вы уже в бою');
@@ -1040,12 +1093,10 @@ module.exports = function initPvp(io, ctx) {
         socket.on('pvp:queue_leave', withPlayer((id) => { removeFromQueue(id); socket.emit('pvp:queue_state', { inQueue: false }); }));
         socket.on('pvp:duel_action', withPlayer((id, p, d) => duelAction(id, d)));
 
-        // ---- поле битвы ----
         socket.on('pvp:bf_join', withPlayer((id) => bfJoin(id)));
         socket.on('pvp:bf_leave', withPlayer((id) => bfLeave(id)));
         socket.on('pvp:bf_attack', withPlayer((id, p, d) => bfAttack(id, d)));
 
-        // ---- рейтинг, магазин ----
         socket.on('pvp:leaderboard', withPlayer((id, p, d) => socket.emit('pvp:leaderboard', leaderboard(['arena', 'honor', 'races'].includes(d.type) ? d.type : 'arena', id))));
         socket.on('pvp:shop_list', withPlayer((id) => socket.emit('pvp:shop', shopList(id))));
         socket.on('pvp:shop_buy', withPlayer((id, p, d) => shopBuy(id, d.id)));
@@ -1054,23 +1105,17 @@ module.exports = function initPvp(io, ctx) {
         socket.on('disconnect', () => {
             const id = socket.data.charId; if (!id) return;
             if (byChar.get(id) === socket) byChar.delete(id);
-            // если у игрока осталось другое соединение — ничего не трогаем
             if (socketOf(id)) return;
             removeFromQueue(id);
             bfLeave(id, true);
-            // дуэль: даём время на возвращение (см. tickDuel)
         });
     });
 
-    // =============================================================================
-    // ФОНОВЫЕ ЗАДАЧИ
-    // =============================================================================
     setInterval(matchmake, 2000);
     setInterval(bfTick, CFG.BF_STATE_MS);
     setInterval(flushDirty, 8000);
     setInterval(() => { processSeasonRollover(); }, 60000);
     loadLadderFromDB().then(() => processSeasonRollover());
 
-    // для тестов и отладки
     return { CFG, LEAGUES, SHOP, ladder, bf, activeDuels, queue, leagueOf, isoWeekId, finishWarDay, processSeasonRollover, pvpOf };
 };

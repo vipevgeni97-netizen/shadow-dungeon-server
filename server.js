@@ -757,6 +757,61 @@ io.on('connection', (socket) => {
     registerAdminIntents(io, socket, {
         players, savePlayer, supabase, parties, ADMIN_IDS, loadPlayer: wbLoadPlayer
     });
+    socket.on('intent:insert_gem', async (data) => {
+    const charId = socket.data.charId;
+    const p = players[charId];
+    if (!p) return;
+    if (!data) return;
+
+    const { itemIdx, isEquipped, slot, gemIdx, boost } = data;
+    const SLOTS_BY_RAR = { common: 0, improved: 1, rare: 2, unique: 3, legend: 3 };
+
+    let item = null;
+    if (isEquipped && slot && p.equip) item = p.equip[slot];
+    else if (itemIdx !== null && itemIdx !== undefined && p.inv) item = p.inv[itemIdx];
+    if (!item) return socket.emit('toast', '❌ Вещь не найдена');
+
+    const needSlots = SLOTS_BY_RAR[item.rar] || 0;
+    if (needSlots <= 0) return socket.emit('toast', '❌ В этот предмет нельзя вставлять камни');
+
+    if (!Array.isArray(item.gems)) item.gems = [];
+    while (item.gems.length < needSlots) item.gems.push(null);
+    const freeIdx = item.gems.findIndex(g => !g);
+    if (freeIdx === -1) return socket.emit('toast', '❌ Нет свободных слотов');
+
+    if (!p.inv || !p.inv[gemIdx]) return socket.emit('toast', '❌ Камень не найден');
+    const gem = p.inv[gemIdx];
+    if (gem.type !== 'gem' && gem.slot !== 'gem') return socket.emit('toast', '❌ Это не камень');
+
+    let chance = 50;
+    const cost = { scrap: 100, dust: 100, skull: 50, silver: 500 };
+    if (!p.materials) p.materials = {};
+    if (boost) {
+        if (boost.scrap && (p.materials.scrap || 0) >= cost.scrap) { p.materials.scrap -= cost.scrap; chance += 10; }
+        else if (boost.scrap) return socket.emit('toast', '❌ Не хватает металлолома');
+        if (boost.dust && (p.materials.dust || 0) >= cost.dust) { p.materials.dust -= cost.dust; chance += 10; }
+        else if (boost.dust) return socket.emit('toast', '❌ Не хватает пыли');
+        if (boost.skull && (p.materials.skull || 0) >= cost.skull) { p.materials.skull -= cost.skull; chance += 10; }
+        else if (boost.skull) return socket.emit('toast', '❌ Не хватает черепов');
+        if (boost.silver && (p.silver || 0) >= cost.silver) { p.silver -= cost.silver; chance += 10; }
+        else if (boost.silver) return socket.emit('toast', '❌ Не хватает серебра');
+    }
+    chance = Math.min(100, chance);
+
+    p.inv.splice(gemIdx, 1);
+    const success = Math.random() * 100 < chance;
+
+    if (success) {
+        item.gems[freeIdx] = gem;
+        socket.emit('toast', `✅ Камень «${gem.name}» вставлен в «${item.name}»!`);
+    } else {
+        socket.emit('toast', `💥 Вставка не удалась! Камень «${gem.name}» разрушен.`);
+    }
+
+    await savePlayer(p);
+    safeEmit(socket, 'player_state', publicState(p));
+    socket.emit('gem_insert_result', { success, chance });
+});
 
     socket.on('set_char_id', async (charId) => { 
         socket.data.charId = charId; 

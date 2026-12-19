@@ -1,4 +1,3 @@
-// gameData.js
 const { DUNGEONS } = require('./dungeon.js');
 
 const RACES = {
@@ -43,6 +42,15 @@ const RARITY = [
     { k: 'unique', n: 'Уникальный', m: 1.8, c: 'r-unique' },
     { k: 'legend', n: 'Легендарный', m: 2.5, c: 'r-legend' }
 ];
+
+const GEM_SLOTS_BY_RAR = {
+    grey: 0,
+    common: 0,
+    improved: 1,
+    rare: 2,
+    unique: 3,
+    legend: 3
+};
 
 const ADJ_DATA = [
     { n: 'Железный', en: 'iron', bonus: 3, reqLvl: 1 },
@@ -175,6 +183,39 @@ const QUEST_CHAINS = [
 function ceil(n){ return Math.ceil(n - 1e-9); }
 function tierMult(tier){ return 1 + tier * 0.10; }
 
+function ensureItemGems(it) {
+    if (!it || !it.rar) return it;
+    const need = GEM_SLOTS_BY_RAR[it.rar] || 0;
+    if (!Array.isArray(it.gems)) it.gems = [];
+    while (it.gems.length < need) it.gems.push(null);
+    if (it.gems.length > need) it.gems.length = need;
+    return it;
+}
+
+function getItemGemStats(it) {
+    let atk = 0, def = 0, hp = 0, luck = 0;
+    if (it && Array.isArray(it.gems)) {
+        for (const g of it.gems) {
+            if (!g) continue;
+            atk += Number(g.atk) || 0;
+            def += Number(g.def) || 0;
+            hp  += Number(g.hp)  || 0;
+            luck += Number(g.luck) || 0;
+        }
+    }
+    return { atk, def, hp, luck };
+}
+
+function getItemTotalStats(it) {
+    const g = getItemGemStats(it);
+    return {
+        atk: (it.atk || 0) + g.atk,
+        def: (it.def || 0) + g.def,
+        hp: (it.hp || 0) + g.hp,
+        luck: (it.luck || 0) + g.luck
+    };
+}
+
 function genItem(tier, forceRar, starter, adjName, forceType, playerClass) {
     tier = Math.max(0, Math.min(6, tier || 0));
     const rk = forceRar || 'common';
@@ -215,7 +256,8 @@ function genItem(tier, forceRar, starter, adjName, forceType, playerClass) {
         img: `${adjObj.en}_${type.en}.png`, 
         name: `${adjObj.n} ${type.n} +${tier}`,
         adj: adjObj.n, reqLvl: adjObj.reqLvl,
-        atk, def, hp, luck
+        atk, def, hp, luck,
+        gems: Array(GEM_SLOTS_BY_RAR[rkSafe] || 0).fill(null)
     };
     
     if (type.slot === 'weapon' && type.cls) it.cls = type.cls;
@@ -250,6 +292,17 @@ function gearStats(p) {
         hpB += it.hp || 0;
         mpB += it.mp || 0;
         crit += (it.luck ? it.luck / 100 : (it.crit || 0));
+
+        if (Array.isArray(it.gems)) {
+            for (const g of it.gems) {
+                if (!g) continue;
+                atk += Number(g.atk) || 0;
+                def += Number(g.def) || 0;
+                hpB += Number(g.hp) || 0;
+                mpB += Number(g.mp) || 0;
+                crit += Number(g.luck ? g.luck / 100 : 0);
+            }
+        }
     }
     return { atk, def, hpB, mpB, crit };
 }
@@ -268,7 +321,6 @@ function calcStats(p) {
         if ((p.buffs.hpTime || 0) > now) hpMax += (p.buffs.hp || 0);
         if ((p.buffs.mpTime || 0) > now) mpMax += (p.buffs.mp || 0);
         
-        // ⚡ БАФФ МЕНЕДЖЕРА (Работает ТОЛЬКО по времени сервера)
         if ((p.buffs.managerTime || 0) > now) {
             atk = Math.floor(atk * 1.2);
             def = Math.floor(def * 1.2);
@@ -334,7 +386,6 @@ function getSetBonus(equip, adjName) {
     return { count, bonus: 0 };
 }
 
-// ⚡ Генератор префиксов по подземельям и этапам
 function getAdjForDungeon(dungeonId, stage = 0) {
     if (dungeonId === 1) {
         return Math.random() < 0.7 ? 'Железный' : 'Стальной';
@@ -372,6 +423,13 @@ module.exports = {
     genItem,
     calcStats, 
     getSetBonus,
+    GEM_SLOTS_BY_RAR,
+    ensureItemGems,
+    getItemGemStats,
+    getItemTotalStats,
+    RARITY,
+    ITEM_TYPES,
+    ADJ_DATA,
     TUTORIAL_STEPS,
     QUEST_MOBS,
     QUEST_BOSSES,

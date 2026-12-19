@@ -61,7 +61,16 @@ module.exports = function initPvp(io, ctx) {
         { id: 'chest_gold', name: 'Золотая шкатулка', icon: '🏆', cost: 300, kind: 'chest', tier: 2, img: 'chest_gold.png' },
         { id: 'title_gladiator', name: 'Титул «Гладиатор»', icon: '🎖️', cost: 200, kind: 'title', title: 'Гладиатор' },
         { id: 'title_conqueror', name: 'Титул «Покоритель арены»', icon: '🎖️', cost: 500, kind: 'title', title: 'Покоритель арены' },
-        { id: 'title_scourge', name: 'Титул «Бич рас»', icon: '🎖️', cost: 800, kind: 'title', title: 'Бич рас' }
+        { id: 'title_scourge', name: 'Титул «Бич рас»', icon: '🎖️', cost: 800, kind: 'title', title: 'Бич рас' },
+        { id: 'gem_diamond_hp', name: 'Алмаз ХП', icon: '💎', img: 'gems/diamond_hp.png', cost: 150, kind: 'gem', hp: 300, atk: 0, def: 0, gemType: 'diamond_hp', desc: 'Используется для вставки в экипировку. Даёт +300 здоровья.' },
+        { id: 'gem_diamond_atk', name: 'Алмаз атаки', icon: '💎', img: 'gems/diamond_atk.png', cost: 150, kind: 'gem', hp: 0, atk: 30, def: 0, gemType: 'diamond_atk', desc: 'Используется для вставки в экипировку. Даёт +30 атаки.' },
+        { id: 'gem_diamond_def', name: 'Алмаз защиты', icon: '💎', img: 'gems/diamond_def.png', cost: 150, kind: 'gem', hp: 0, atk: 0, def: 30, gemType: 'diamond_def', desc: 'Используется для вставки в экипировку. Даёт +30 защиты.' },
+        { id: 'gem_ruby_hp', name: 'Рубин ХП', icon: '♦️', img: 'gems/ruby_hp.png', cost: 400, kind: 'gem', hp: 500, atk: 0, def: 0, gemType: 'ruby_hp', desc: 'Используется для вставки в экипировку. Даёт +500 здоровья.' },
+        { id: 'gem_ruby_atk', name: 'Рубин атаки', icon: '♦️', img: 'gems/ruby_atk.png', cost: 400, kind: 'gem', hp: 0, atk: 50, def: 0, gemType: 'ruby_atk', desc: 'Используется для вставки в экипировку. Даёт +50 атаки.' },
+        { id: 'gem_ruby_def', name: 'Рубин защиты', icon: '♦️', img: 'gems/ruby_def.png', cost: 400, kind: 'gem', hp: 0, atk: 0, def: 50, gemType: 'ruby_def', desc: 'Используется для вставки в экипировку. Даёт +50 защиты.' },
+        { id: 'gem_sapphire_hp', name: 'Сапфир ХП', icon: '🔷', img: 'gems/sapphire_hp.png', cost: 800, kind: 'gem', hp: 1000, atk: 0, def: 0, gemType: 'sapphire_hp', desc: 'Используется для вставки в экипировку. Даёт +1000 здоровья.' },
+        { id: 'gem_sapphire_atk', name: 'Сапфир атаки', icon: '🔷', img: 'gems/sapphire_atk.png', cost: 800, kind: 'gem', hp: 0, atk: 100, def: 0, gemType: 'sapphire_atk', desc: 'Используется для вставки в экипировку. Даёт +100 атаки.' },
+        { id: 'gem_sapphire_def', name: 'Сапфир защиты', icon: '🔷', img: 'gems/sapphire_def.png', cost: 800, kind: 'gem', hp: 0, atk: 0, def: 100, gemType: 'sapphire_def', desc: 'Используется для вставки в экипировку. Даёт +100 защиты.' }
     ];
 
     const BUFF_VALUES = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];
@@ -149,7 +158,6 @@ module.exports = function initPvp(io, ctx) {
                     title: pv.title || lg.title
                 });
             });
-            console.log('⚔️ PvP: рейтинг загружен, игроков:', ladder.size);
         } catch (e) { console.error('⚔️ PvP: ошибка загрузки рейтинга:', e.message); }
     }
 
@@ -729,16 +737,21 @@ module.exports = function initPvp(io, ctx) {
         if (rec.deadUntil > t) return toast(id, '💀 Возрождение через ' + Math.ceil((rec.deadUntil - t) / 1000) + ' с');
         const action = data && data.type === 'skill' ? 'skill' : 'attack';
         const enemies = [...bf.players.values()].filter(r => r.race !== rec.race && r.deadUntil <= t && r.protectedUntil <= t);
-        let primary = data && data.targetId ? bf.players.get(data.targetId) : null;
-        if (primary && (primary.race === rec.race)) primary = null;
-        if (primary && primary.deadUntil > t) primary = null;
-        if (primary && primary.protectedUntil > t) { toast(id, '🛡️ Цель под защитой возрождения'); return; }
-
-        let targets = [];
         let sk = action === 'skill' ? rec.c.skills.find(s => s.id === data.skillId) : null;
-        if (sk && (sk.kind === 'buff' || sk.kind === 'heal')) targets = [];
-        else {
-            if (!primary) { toast(id, '🎯 Выберите врага'); return; }
+        let targets = [];
+
+        if (!(sk && (sk.kind === 'buff' || sk.kind === 'heal'))) {
+            let primary = data && data.targetId ? bf.players.get(data.targetId) : null;
+            if (primary && (primary.race === rec.race || primary.deadUntil > t || primary.protectedUntil > t)) primary = null;
+            if (!primary) {
+                const sorted = enemies.slice().sort((a, b) => (b.points || 0) - (a.points || 0));
+                primary = sorted[0] || null;
+            }
+            if (!primary) {
+                const anyAlive = [...bf.players.values()].some(r => r.race !== rec.race && r.deadUntil <= t);
+                toast(id, anyAlive ? '🛡️ Все враги под защитой возрождения' : '🎯 На поле нет живых врагов');
+                return;
+            }
             targets = [primary];
             if (sk && sk.kind === 'aoe') {
                 const others = enemies.filter(r => r.id !== primary.id).sort(() => Math.random() - 0.5).slice(0, 2);
@@ -748,6 +761,7 @@ module.exports = function initPvp(io, ctx) {
         const res = executeAction(rec.c, targets.map(r => r.c), action, data && data.skillId, CFG.BF_DMG_MULT);
         if (!res.ok) { if (res.err) toast(id, '⚔️ ' + res.err); return; }
         rec.protectedUntil = 0;
+        let killed = false;
         res.hits.forEach(h => {
             const victim = bf.players.get(h.target.id); if (!victim) return;
             const before = h.target.hp;
@@ -757,11 +771,12 @@ module.exports = function initPvp(io, ctx) {
             victim.dmgFrom.set(id, { dmg: prev.dmg + done, t });
             emitTo(victim.id, 'pvp:bf_hit', { from: rec.name, dmg: h.dmg, crit: h.crit });
             emitTo(id, 'pvp:bf_dealt', { to: victim.name, dmg: h.dmg, crit: h.crit, skill: res.skill ? res.skill.name : null });
-            if (h.target.hp <= 0) bfKill(rec, victim);
+            if (h.target.hp <= 0) { bfKill(rec, victim); killed = true; }
         });
         if (res.self && res.self.kind === 'dot') {
             const victim = bf.players.get(res.self.target.id); if (victim) emitTo(id, 'pvp:bf_dealt', { to: victim.name, dmg: 0, skill: res.skill.name, dot: true });
         }
+        if (killed) pushBfState(false);
     }
 
     function bfBotAct(rec) {
@@ -1057,7 +1072,15 @@ module.exports = function initPvp(io, ctx) {
 
     function shopList(id) {
         const p = players[id]; const pv = p ? pvpOf(p) : null;
-        return { coins: pv ? pv.coins : 0, items: SHOP.map(i => ({ id: i.id, name: i.name, icon: i.icon, cost: i.cost, kind: i.kind, owned: i.kind === 'title' && pv ? pv.titles.includes(i.title) : false })), titles: pv ? pv.titles : [], title: pv ? pv.title : null };
+        return {
+            coins: pv ? pv.coins : 0,
+            items: SHOP.map(i => ({
+                id: i.id, name: i.name, icon: i.icon, img: i.img || null, cost: i.cost, kind: i.kind,
+                desc: i.desc || null, hp: i.hp || 0, atk: i.atk || 0, def: i.def || 0, gemType: i.gemType || null,
+                owned: i.kind === 'title' && pv ? pv.titles.includes(i.title) : false
+            })),
+            titles: pv ? pv.titles : [], title: pv ? pv.title : null
+        };
     }
     async function shopBuy(id, itemId) {
         const p = players[id]; if (!p) return;
@@ -1070,6 +1093,32 @@ module.exports = function initPvp(io, ctx) {
         if (it.kind === 'potion') { if (!p.pot) p.pot = { hp: 0, mp: 0 }; p.pot[it.potion] = (p.pot[it.potion] || 0) + it.qty; }
         else if (it.kind === 'chest') { const where = giveChest(p, it.tier, 'Магазин арены'); if (where === 'mail') msg += ' (рюкзак полон — отправлено на почту)'; }
         else if (it.kind === 'title') { pv.titles.push(it.title); pv.title = it.title; ladderTouch(p); }
+        else if (it.kind === 'gem') {
+            const gemItem = {
+                id: now() + Math.random(),
+                name: it.name,
+                icon: it.icon,
+                img: it.img,
+                rar: it.id.startsWith('gem_sapphire') ? 'legend' : (it.id.startsWith('gem_ruby') ? 'unique' : 'rare'),
+                slot: 'gem',
+                type: 'gem',
+                gemType: it.gemType,
+                atk: it.atk || 0,
+                def: it.def || 0,
+                hp: it.hp || 0,
+                desc: it.desc || 'Используется для вставки в экипировку.',
+                price: it.cost,
+                count: 1
+            };
+            if (!p.inv) p.inv = [];
+            if (p.inv.length >= (p.invMax || 20)) {
+                if (!p.mailbox) p.mailbox = [];
+                p.mailbox.push({ id: now() + Math.random(), type: 'parcel', sender: 'Магазин арены', item: gemItem, price: 0, date: new Date().toLocaleString() });
+                msg += ' (рюкзак полон — отправлено на почту)';
+            } else {
+                p.inv.push(gemItem);
+            }
+        }
         try { await savePlayer(p); } catch (e) {}
         toast(id, msg);
         emitTo(id, 'pvp:shop', shopList(id));

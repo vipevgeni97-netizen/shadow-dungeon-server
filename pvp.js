@@ -16,7 +16,7 @@ module.exports = function initPvp(io, ctx) {
         BF_MIN_LVL: 2,
         DUEL_MAX_MS: 120000,
         DUEL_DISCONNECT_GRACE: 20000,
-        PVP_DMG_MULT: 3,
+        PVP_DMG_MULT: 1,
         BF_DMG_MULT: 2.2,
         ATTACK_INTERVAL: 700,
         GCD: 600,
@@ -387,8 +387,8 @@ module.exports = function initPvp(io, ctx) {
             queue.splice(i, 1);
             emitTo(q.id, 'pvp:queue_state', { inQueue: false });
             if (p) {
-                toast(q.id, '🤖 Соперник не найден — начинается бой с ботом (без рейтинга)');
-                startDuel(p, null, 'bot');
+                toast(q.id, '🤖 Соперник не найден — начинается рейтинговый бой с ботом');
+                startDuel(p, null, 'ranked');
             }
         }
     }
@@ -402,6 +402,7 @@ module.exports = function initPvp(io, ctx) {
             name: names[Math.floor(Math.random() * names.length)],
             race: botRace, hpScale: 0.9, atkScale: 0.85, isBot: true
         });
+        c.botRating = pvpOf(p).rating;
         c.botNextAct = now() + 2500;
         return c;
     }
@@ -421,7 +422,7 @@ module.exports = function initPvp(io, ctx) {
             emitTo(c.id, 'pvp:queue_state', { inQueue: false });
             emitTo(c.id, 'pvp:duel_start', {
                 id, mode, endsAt: duel.endsAt,
-                opp: { name: opp.name, race: opp.race, cls: opp.cls, lvl: opp.lvl, rating: oppP ? pvpOf(oppP).rating : null, isBot: !!opp.isBot }
+                opp: { name: opp.name, race: opp.race, cls: opp.cls, lvl: opp.lvl, rating: oppP ? pvpOf(oppP).rating : (opp.botRating || null), isBot: !!opp.isBot }
             });
         });
         duel.timer = setInterval(() => tickDuel(duel), 1000);
@@ -537,8 +538,9 @@ module.exports = function initPvp(io, ctx) {
         const out = {};
         const real = [A, B].filter(c => !c.isBot);
 
-        if (duel.mode === 'ranked' && !A.isBot && !B.isBot) {
-            const pA = players[A.id], pB = players[B.id];
+        if (duel.mode === 'ranked') {
+            const pA = A.isBot ? null : players[A.id];
+            const pB = B.isBot ? null : players[B.id];
             if (pA && pB) {
                 const pvA = pvpOf(pA), pvB = pvpOf(pB);
                 const scoreA = winnerId === A.id ? 1 : winnerId === B.id ? 0 : 0.5;
@@ -556,6 +558,28 @@ module.exports = function initPvp(io, ctx) {
                 out[B.id] = settleRated(pB, pvB, A, pA, pvA, 1 - scoreA, dB, limited, reason);
                 rememberOpp(pvA, B.id); rememberOpp(pvB, A.id);
                 ladderTouch(pA); ladderTouch(pB);
+            } else if (pA && B.isBot) {
+                const pvA = pvpOf(pA);
+                const scoreA = winnerId === A.id ? 1 : winnerId === B.id ? 0 : 0.5;
+                const kA = pvA.games < CFG.PLACEMENT_GAMES ? CFG.K_PLACEMENT : CFG.K_NORMAL;
+                const botRating = B.botRating != null ? B.botRating : pvA.rating;
+                let dA = eloDelta(pvA.rating, botRating, scoreA, kA);
+                if (scoreA === 1) dA = Math.max(1, dA);
+                if (scoreA === 0) dA = Math.min(-1, dA);
+                if (scoreA === 1 && pvA.streak >= 2) dA += Math.min(10, pvA.streak * 2);
+                out[A.id] = settleRated(pA, pvA, B, null, { rating: botRating }, scoreA, dA, false, reason);
+                ladderTouch(pA);
+            } else if (pB && A.isBot) {
+                const pvB = pvpOf(pB);
+                const scoreB = winnerId === B.id ? 1 : winnerId === A.id ? 0 : 0.5;
+                const kB = pvB.games < CFG.PLACEMENT_GAMES ? CFG.K_PLACEMENT : CFG.K_NORMAL;
+                const botRating = A.botRating != null ? A.botRating : pvB.rating;
+                let dB = eloDelta(pvB.rating, botRating, scoreB, kB);
+                if (scoreB === 1) dB = Math.max(1, dB);
+                if (scoreB === 0) dB = Math.min(-1, dB);
+                if (scoreB === 1 && pvB.streak >= 2) dB += Math.min(10, pvB.streak * 2);
+                out[B.id] = settleRated(pB, pvB, A, null, { rating: botRating }, scoreB, dB, false, reason);
+                ladderTouch(pB);
             }
         } else {
             real.forEach(c => {
@@ -565,9 +589,12 @@ module.exports = function initPvp(io, ctx) {
                 let silver = 0;
                 if (won && pv.daily.practice < CFG.PRACTICE_DAILY_REWARDS) { pv.daily.practice++; silver = 10 + p.lvl; giveSilver(p, silver); }
                 const opp = c === A ? B : A;
-                out[c.id] = { result: winnerId === null ? 'draw' : won ? 'win' : 'loss', reason, mode: 'practice', delta: 0, rating: pv.rating, rewards: { silver, coins: 0 }, opp: { name: opp.name, race: opp.race, cls: opp.cls, lvl: opp.lvl, isBot: true } };
+                out[c.id] = { result: winnerId === null ? 'draw' : won ? 'win' : 'loss', reason, mode: 'practice', delta: 0, rating: pv.rating, rewards: { silver, coins: 0 }, opp: { name: opp.name, race: opp.race, cls: opp.cls, lvl: opp.lvl, isBot: !!opp.isBot } };
             });
         }
+
+        lbCache.arena = null;
+        lbCache.honor = null;
 
         for (const c of real) {
             const p = players[c.id];
@@ -603,7 +630,7 @@ module.exports = function initPvp(io, ctx) {
             delta: realDelta, oldRating, rating: pv.rating,
             league: { id: lg.id, name: lg.name, icon: lg.icon }, leagueChanged: lg.id !== oldLeague.id ? (pv.rating > oldRating ? 'up' : 'down') : null,
             streak: pv.streak, rewards: { silver, coins, firstWin }, capped, limited,
-            opp: { name: opp.name, race: opp.race, cls: opp.cls, lvl: opp.lvl, rating: oppPv.rating }
+            opp: { name: opp.name, race: opp.race, cls: opp.cls, lvl: opp.lvl, rating: oppPv ? oppPv.rating : (opp.botRating || 0), isBot: !!opp.isBot }
         };
     }
 
@@ -1072,7 +1099,7 @@ module.exports = function initPvp(io, ctx) {
             const dId = playerDuel.get(id); const duel = dId && activeDuels.get(dId);
             if (duel) {
                 const oppId = id === duel.aId ? duel.bId : duel.aId; const opp = duel.f[oppId]; const oppP = players[oppId];
-                socket.emit('pvp:duel_start', { id: duel.id, mode: duel.mode, endsAt: duel.endsAt, opp: { name: opp.name, race: opp.race, cls: opp.cls, lvl: opp.lvl, rating: oppP ? pvpOf(oppP).rating : null, isBot: !!opp.isBot }, resumed: true });
+                socket.emit('pvp:duel_start', { id: duel.id, mode: duel.mode, endsAt: duel.endsAt, opp: { name: opp.name, race: opp.race, cls: opp.cls, lvl: opp.lvl, rating: oppP ? pvpOf(oppP).rating : (opp.botRating || null), isBot: !!opp.isBot }, resumed: true });
                 socket.emit('pvp:duel_state', viewDuel(duel, id));
             }
             if (inBf(id)) { socket.join('pvp_bf'); socket.emit('pvp:bf_joined', { ok: true, resumed: true }); pushBfState(true); }

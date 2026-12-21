@@ -724,7 +724,7 @@ function hitEnemyBySkill(party, enemy, dmg, crit, attacker, p, sk, socket) {
         p.totalGold = (p.totalGold || 0) + goldReward;
         p.xp = (p.xp || 0) + xpReward;
         if (dropPot) { if (!p.pot) p.pot = { hp: 0, mp: 0 }; p.pot.hp = (p.pot.hp || 0) + 1; }
-        const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
+        const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5) * (lvl >= 5 ? 3 : 1));
         while (p.xp >= XP_NEED(p.lvl)) { p.xp -= XP_NEED(p.lvl); p.lvl++; p.points = (p.points || 0) + 3; socket.emit('toast', `🎉 Уровень ${p.lvl}!`); }
         socket.emit('monster_reward', { gold: goldReward, xp: xpReward, dropPot });
     }
@@ -1519,7 +1519,7 @@ io.on('connection', (socket) => {
             p.xp = (p.xp || 0) + xpReward;
             if (dropPot) { if (!p.pot) p.pot = { hp: 0, mp: 0 }; p.pot.hp = (p.pot.hp || 0) + 1; }
             
-            const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
+            const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5) * (lvl >= 5 ? 3 : 1));
             while (p.xp >= XP_NEED(p.lvl)) { p.xp -= XP_NEED(p.lvl); p.lvl++; p.points = (p.points || 0) + 3; socket.emit('toast', `🎉 Уровень ${p.lvl}!`); }
             
             savePlayer(p);
@@ -1868,7 +1868,7 @@ function checkWaveCleared(party) {
                         const goldShare = Math.floor(lootData.gold / memCount), xpShare = Math.floor(lootData.xp / memCount);
                         p.silver = (p.silver || 0) + goldShare; p.totalGold = (p.totalGold || 0) + goldShare; p.xp = (p.xp || 0) + xpShare;
                         earnedGold += goldShare;
-                        const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
+               const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5) * (lvl >= 5 ? 3 : 1));         
                         while (p.xp >= XP_NEED(p.lvl)) { p.xp -= XP_NEED(p.lvl); p.lvl++; p.points = (p.points || 0) + 3; }
                         for (let mat in lootData.materials) { const qty = Math.floor(lootData.materials[mat] / memCount); if (qty > 0) p.materials[mat] = (p.materials[mat] || 0) + qty; }
                         if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();

@@ -3,7 +3,7 @@ const { createNewPlayer, publicState } = require('./playerState.js');
 const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem, GATHERING_DATA, CRAFTING_DATA, MATERIALS, getSetBonus } = require('./gameData.js');
 const { RARE_QUESTS } = require('./rareQuests.js');
 
-const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5));
+const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5) * (lvl >= 5 ? 3 : 1));
 
 function applyFatigue(S) {
     const now = Date.now();

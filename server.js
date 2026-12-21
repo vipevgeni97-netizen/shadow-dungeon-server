@@ -35,6 +35,12 @@ const supportChats = {};
 
 const EXTRA_MOBS_BY_DUNGEON = { 4: 10, 5: 12, 6: 14, 7: 16, 8: 20 };
 const EXTRA_WAVES_BY_DUNGEON = { 4: 2, 5: 2, 6: 3, 7: 3, 8: 4 };
+const DUNGEON_MIN_LVL = { 1: 1, 2: 5, 3: 15, 4: 18, 5: 20, 6: 23, 7: 26, 8: 30 };
+
+function getDungeonMinLvl(dungeonId) {
+    const lvl = DUNGEON_MIN_LVL[Number(dungeonId)];
+    return lvl !== undefined ? lvl : 1;
+}
 
 function safeEmit(target, event, data) {
     try {
@@ -1254,6 +1260,11 @@ io.on('connection', (socket) => {
         if (!p) return;
         if (party.members.some(m => m.id === charId)) return;
 
+        const minLvl = getDungeonMinLvl(party.dungeonId);
+        if (p.lvl < minLvl) {
+            return socket.emit('toast', `🔒 Нужен ${minLvl} уровень для этого подземелья!`);
+        }
+
         const st = calcStats(p);
         party.members.push({
             id: p.charId, socketId: socket.id, name: p.name,
@@ -1282,6 +1293,12 @@ io.on('connection', (socket) => {
         if (!charId) return socket.emit('error_msg', 'auth_required');
         const p = players[charId];
         if (!p) return socket.emit('error_msg', 'no_player');
+
+        const minLvl = getDungeonMinLvl(data.dungeonId);
+        if (p.lvl < minLvl) {
+            return socket.emit('error_msg', `🔒 Нужен ${minLvl} уровень для этого подземелья!`);
+        }
+
         const st = calcStats(p);
         const partyId = 'P_' + Date.now() + '_' + Math.floor(Math.random()*1000);
         
@@ -1320,6 +1337,12 @@ io.on('connection', (socket) => {
         const party = parties[data.partyId];
         if (party && party.status === 'waiting' && party.members.length < 5) {
             if (party.members.some(m => m.id === charId)) return socket.emit('error_msg', 'Вы уже в группе!');
+
+            const minLvl = getDungeonMinLvl(party.dungeonId);
+            if (p.lvl < minLvl) {
+                return socket.emit('error_msg', `🔒 Нужен ${minLvl} уровень для этого подземелья!`);
+            }
+
             party.members.push({ id: charId, socketId: socket.id, name: p.name, hp: p.hp, maxHp: st.hpMax, lvl: p.lvl, cls: p.cls, race: p.race, stats: p.stats || {}, equip: p.equip || {}, offline: false, dead: false, shadowBuff: false, lightShield: false });
             socket.join(data.partyId);
             broadcastToParty(party, 'party_updated', party);
@@ -1344,6 +1367,13 @@ io.on('connection', (socket) => {
         if (!charId) return socket.emit('error_msg', 'auth_required');
         const p = players[charId];
         if (!p) return socket.emit('error_msg', 'Профиль не найден!');
+
+        if (!data.isBounty) {
+            const minLvl = getDungeonMinLvl(data.dungeonId);
+            if (p.lvl < minLvl) {
+                return socket.emit('error_msg', `🔒 Нужен ${minLvl} уровень для этого подземелья!`);
+            }
+        }
 
         const st = calcStats(p);
         const partyId = 'P_' + Date.now() + '_' + Math.floor(Math.random()*1000);
@@ -1399,6 +1429,18 @@ io.on('connection', (socket) => {
         const stage = (typeof data === 'object' && data && parseInt(data.stage, 10)) ? parseInt(data.stage, 10) : 0;
         const party = parties[partyId];
         if (!party || party.leaderId !== socket.data.charId || party.status === 'in_progress') return;
+
+        const minLvl = getDungeonMinLvl(party.dungeonId);
+        const leaderP = players[socket.data.charId];
+        if (!leaderP || leaderP.lvl < minLvl) {
+            return socket.emit('toast', `🔒 Нужен ${minLvl} уровень для этого подземелья!`);
+        }
+        for (const m of party.members) {
+            const mp = players[m.id];
+            if (!mp || mp.lvl < minLvl) {
+                return socket.emit('toast', `❌ Игрок ${m.name} не достиг ${minLvl} уровня!`);
+            }
+        }
 
         party.status = 'in_progress'; party.currentStage = stage; party.wave = 0; party.bossPhase = false; party.bossTurn = 0;
         party.dungeonData = DUNGEONS.find(d => d.id === party.dungeonId) || DUNGEONS[0];

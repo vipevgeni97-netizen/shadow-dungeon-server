@@ -732,12 +732,11 @@ function hitEnemyBySkill(party, enemy, dmg, crit, attacker, p, sk, socket) {
     broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, maxHp: enemy.maxHp, isDead: !!enemy.dead, attackerName: attacker.name, dmg, isCrit: crit, newCount: enemy.count || 1, skillName: sk.name });
 }
 
-/* ---------- Восстановление сессии (заменяет set_char_id) ---------- */
+/* ---------- Восстановление сессии после аутентификации ---------- */
 async function restoreSession(socket) {
     const charId = socket.data.charId;
     if (!charId) return;
 
-    // бан-чек
     try {
         const banCheck = await wbLoadPlayer(charId);
         if (banCheck && banCheck.isBanned) {
@@ -748,10 +747,8 @@ async function restoreSession(socket) {
         }
     } catch (e) {}
 
-    // статус админа
     socket.emit('admin_status', ADMIN_IDS.includes(charId));
 
-    // восстановление пати
     for (const pId in parties) {
         const party = parties[pId];
         const member = party.members.find(m => m.id === charId);
@@ -785,7 +782,6 @@ async function restoreSession(socket) {
         }
     }
 
-    // восстановление мирового босса
     if (worldBoss.active && worldBoss.playersInFight.includes(charId)) {
         socket.join(WB_ROOM);
         safeEmit(socket, 'world_boss_state', wbStateFor(charId, true));
@@ -794,12 +790,9 @@ async function restoreSession(socket) {
 }
 
 /* ---------- Инициализация безопасности ДО обработчиков connection ---------- */
-initSecurity(io, { supabase, ADMIN_IDS });
+initSecurity(io, { supabase, ADMIN_IDS, onAuthSuccess: restoreSession });
 
 io.on('connection', (socket) => {
-
-    socket.on('auth_ok', () => { restoreSession(socket); });
-    socket.on('auth_success', () => { restoreSession(socket); });
 
     socket.use((packet, next) => {
         if (socket.data.banned) return next();

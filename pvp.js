@@ -62,15 +62,15 @@ module.exports = function initPvp(io, ctx) {
         { id: 'title_gladiator', name: 'Титул «Гладиатор»', icon: '🎖️', cost: 200, kind: 'title', title: 'Гладиатор' },
         { id: 'title_conqueror', name: 'Титул «Покоритель арены»', icon: '🎖️', cost: 500, kind: 'title', title: 'Покоритель арены' },
         { id: 'title_scourge', name: 'Титул «Бич рас»', icon: '🎖️', cost: 800, kind: 'title', title: 'Бич рас' },
-        { id: 'gem_diamond_hp', name: 'Алмаз ХП', icon: '💎', img: 'gems/diamond_hp.png', cost: 150, kind: 'gem', hp: 300, atk: 0, def: 0, gemType: 'diamond_hp', desc: 'Используется для вставки в экипировку. Даёт +300 здоровья.' },
-        { id: 'gem_diamond_atk', name: 'Алмаз атаки', icon: '💎', img: 'gems/diamond_atk.png', cost: 150, kind: 'gem', hp: 0, atk: 30, def: 0, gemType: 'diamond_atk', desc: 'Используется для вставки в экипировку. Даёт +30 атаки.' },
-        { id: 'gem_diamond_def', name: 'Алмаз защиты', icon: '💎', img: 'gems/diamond_def.png', cost: 150, kind: 'gem', hp: 0, atk: 0, def: 30, gemType: 'diamond_def', desc: 'Используется для вставки в экипировку. Даёт +30 защиты.' },
-        { id: 'gem_ruby_hp', name: 'Рубин ХП', icon: '♦️', img: 'gems/ruby_hp.png', cost: 400, kind: 'gem', hp: 500, atk: 0, def: 0, gemType: 'ruby_hp', desc: 'Используется для вставки в экипировку. Даёт +500 здоровья.' },
-        { id: 'gem_ruby_atk', name: 'Рубин атаки', icon: '♦️', img: 'gems/ruby_atk.png', cost: 400, kind: 'gem', hp: 0, atk: 50, def: 0, gemType: 'ruby_atk', desc: 'Используется для вставки в экипировку. Даёт +50 атаки.' },
-        { id: 'gem_ruby_def', name: 'Рубин защиты', icon: '♦️', img: 'gems/ruby_def.png', cost: 400, kind: 'gem', hp: 0, atk: 0, def: 50, gemType: 'ruby_def', desc: 'Используется для вставки в экипировку. Даёт +50 защиты.' },
-        { id: 'gem_sapphire_hp', name: 'Сапфир ХП', icon: '🔷', img: 'gems/sapphire_hp.png', cost: 800, kind: 'gem', hp: 1000, atk: 0, def: 0, gemType: 'sapphire_hp', desc: 'Используется для вставки в экипировку. Даёт +1000 здоровья.' },
-        { id: 'gem_sapphire_atk', name: 'Сапфир атаки', icon: '🔷', img: 'gems/sapphire_atk.png', cost: 800, kind: 'gem', hp: 0, atk: 100, def: 0, gemType: 'sapphire_atk', desc: 'Используется для вставки в экипировку. Даёт +100 атаки.' },
-        { id: 'gem_sapphire_def', name: 'Сапфир защиты', icon: '🔷', img: 'gems/sapphire_def.png', cost: 800, kind: 'gem', hp: 0, atk: 0, def: 100, gemType: 'sapphire_def', desc: 'Используется для вставки в экипировку. Даёт +100 защиты.' }
+        { id: 'gem_diamond_hp', name: 'Алмаз ХП', icon: '💎', img: 'diamond_hp.png', cost: 150, kind: 'gem', hp: 300, atk: 0, def: 0, gemType: 'diamond_hp', desc: 'Используется для вставки в экипировку. Даёт +300 здоровья.' },
+        { id: 'gem_diamond_atk', name: 'Алмаз атаки', icon: '💎', img: 'diamond_atk.png', cost: 150, kind: 'gem', hp: 0, atk: 30, def: 0, gemType: 'diamond_atk', desc: 'Используется для вставки в экипировку. Даёт +30 атаки.' },
+        { id: 'gem_diamond_def', name: 'Алмаз защиты', icon: '💎', img: 'diamond_def.png', cost: 150, kind: 'gem', hp: 0, atk: 0, def: 30, gemType: 'diamond_def', desc: 'Используется для вставки в экипировку. Даёт +30 защиты.' },
+        { id: 'gem_ruby_hp', name: 'Рубин ХП', icon: '♦️', img: 'ruby_hp.png', cost: 400, kind: 'gem', hp: 500, atk: 0, def: 0, gemType: 'ruby_hp', desc: 'Используется для вставки в экипировку. Даёт +500 здоровья.' },
+        { id: 'gem_ruby_atk', name: 'Рубин атаки', icon: '♦️', img: 'ruby_atk.png', cost: 400, kind: 'gem', hp: 0, atk: 50, def: 0, gemType: 'ruby_atk', desc: 'Используется для вставки в экипировку. Даёт +50 атаки.' },
+        { id: 'gem_ruby_def', name: 'Рубин защиты', icon: '♦️', img: 'ruby_def.png', cost: 400, kind: 'gem', hp: 0, atk: 0, def: 50, gemType: 'ruby_def', desc: 'Используется для вставки в экипировку. Даёт +50 защиты.' },
+        { id: 'gem_sapphire_hp', name: 'Сапфир ХП', icon: '🔷', img: 'sapphire_hp.png', cost: 800, kind: 'gem', hp: 1000, atk: 0, def: 0, gemType: 'sapphire_hp', desc: 'Используется для вставки в экипировку. Даёт +1000 здоровья.' },
+        { id: 'gem_sapphire_atk', name: 'Сапфир атаки', icon: '🔷', img: 'sapphire_atk.png', cost: 800, kind: 'gem', hp: 0, atk: 100, def: 0, gemType: 'sapphire_atk', desc: 'Используется для вставки в экипировку. Даёт +100 атаки.' },
+        { id: 'gem_sapphire_def', name: 'Сапфир защиты', icon: '🔷', img: 'sapphire_def.png', cost: 800, kind: 'gem', hp: 0, atk: 0, def: 100, gemType: 'sapphire_def', desc: 'Используется для вставки в экипировку. Даёт +100 защиты.' }
     ];
 
     const BUFF_VALUES = [0, 30, 40, 50, 70, 100, 130, 170, 220, 270, 350];

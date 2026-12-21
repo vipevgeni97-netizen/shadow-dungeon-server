@@ -3,17 +3,20 @@ const crypto = require('crypto');
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 дней
 const SCRYPT_KEYLEN = 64;
+const FORBIDDEN_EVENTS = new Set(['set_char_id', 'reconnect_player', 'load_player']);
 
-/* ---------- Пароли ---------- */
+/* ---------- Пароли: scrypt с солью ---------- */
 function hashPassword(plain) {
     const salt = crypto.randomBytes(16).toString('hex');
     const hash = crypto.scryptSync(String(plain), salt, SCRYPT_KEYLEN).toString('hex');
     return `scrypt$${salt}$${hash}`;
 }
+
 function verifyPassword(stored, plain) {
     if (!stored || typeof stored !== 'string') return false;
     if (stored.startsWith('scrypt$')) {
-        const [, salt, hash] = stored.split('$');
+        const parts = stored.split('$');
+        const salt = parts[1], hash = parts[2];
         if (!salt || !hash) return false;
         try {
             const calc = crypto.scryptSync(String(plain), salt, SCRYPT_KEYLEN).toString('hex');
@@ -22,7 +25,6 @@ function verifyPassword(stored, plain) {
             return a.length === b.length && crypto.timingSafeEqual(a, b);
         } catch (e) { return false; }
     }
-    // старый формат sha256(hex) — для миграции
     if (/^[a-f0-9]{64}$/i.test(stored)) {
         const calc = crypto.createHash('sha256').update(String(plain)).digest('hex');
         try {
@@ -36,9 +38,9 @@ function verifyPassword(stored, plain) {
 function genToken() { return crypto.randomBytes(32).toString('base64url'); }
 function hashToken(t) { return crypto.createHash('sha256').update(String(t)).digest('hex'); }
 
-/* ---------- Rate-limit для auth (по IP + логину) ---------- */
+/* ---------- Rate-limit auth: 5 попыток, пополнение 1/мин ---------- */
 const authBuckets = new Map();
-function allowAuth(key, capacity = 5, refillPerMin = 5) {
+function allowAuth(key, capacity = 5, refillPerMin = 1) {
     if (!key) return false;
     const now = Date.now();
     let b = authBuckets.get(key);
@@ -51,11 +53,11 @@ function allowAuth(key, capacity = 5, refillPerMin = 5) {
     return true;
 }
 
-/* ---------- Основной модуль ---------- */
+/* =============================================================== */
 function initSecurity(io, ctx) {
-    const { supabase, ADMIN_IDS = [] } = ctx;
+    const { supabase, ADMIN_IDS = [], onAuthSuccess } = ctx;
 
-    // 1) Валидация токена на handshake
+    /* ---------- Handshake: валидация токена ---------- */
     io.use(async (socket, next) => {
         socket.data.auth = false;
         socket.data.charId = null;
@@ -76,36 +78,41 @@ function initSecurity(io, ctx) {
             }
             socket.data.charId = data.id;
             socket.data.auth = true;
-        } catch (e) { /* пропускаем, auth остаётся false */ }
+        } catch (e) {}
         next();
     });
 
-    // 2) Запрет «старых» эвентов подмены charId
-    const FORBIDDEN = new Set(['set_char_id', 'reconnect_player', 'load_player']);
-    io.use((socket, next) => {
-        socket.use((packet, nextEv) => {
-            const name = packet && packet[0];
-            if (FORBIDDEN.has(name)) return nextEv(new Error('forbidden'));
-            nextEv();
-        });
-        next();
-    });
-
-    // 3) На коннекте: если с этим charId уже есть активный сокет — кикаем его
+    /* ---------- Connection ---------- */
     io.on('connection', (socket) => {
+        // Блокируем подмену charId из клиента
+        socket.use((packet, next) => {
+            const name = packet && packet[0];
+            if (FORBIDDEN_EVENTS.has(name)) {
+                socket.emit('error_msg', 'forbidden');
+                return; // не вызываем next() — пакет отбрасывается
+            }
+            next();
+        });
+
+        // Одна сессия на аккаунт: кикаем все другие сокеты с тем же charId
         if (socket.data.auth && socket.data.charId) {
-            const myId = socket.data.charId;
             for (const s of io.sockets.sockets.values()) {
                 if (s.id === socket.id) continue;
-                if (s.data && s.data.auth && s.data.charId === myId && s.connected) {
-                    s.emit('toast', '⚠️ Вход с другого устройства. Сессия закрыта.');
+                if (s.data && s.data.charId === socket.data.charId && s.connected) {
+                    s.data.charId = null;
+                    s.data.auth = false;
                     s.emit('force_logout');
-                    setTimeout(() => { try { s.disconnect(true); } catch (e) {} }, 500);
+                    setTimeout(() => { try { s.disconnect(true); } catch (e) {} }, 100);
                 }
             }
+            socket.emit('auth_ok', { charId: socket.data.charId });
+            socket.emit('admin_status', ADMIN_IDS.includes(socket.data.charId));
+            if (typeof onAuthSuccess === 'function') onAuthSuccess(socket);
+        } else {
+            socket.emit('auth_required');
         }
 
-        // Регистрация
+        /* ---------- Регистрация ---------- */
         socket.on('intent:auth_register', async (data) => {
             if (!supabase) return socket.emit('auth_error', 'База данных недоступна.');
             data = data || {};
@@ -128,7 +135,8 @@ function initSecurity(io, ctx) {
                 const expires = new Date(Date.now() + SESSION_TTL_MS).toISOString();
 
                 const { error } = await supabase.from('accounts').insert([{
-                    id: charId, username,
+                    id: charId,
+                    username,
                     password_hash: passHash,
                     session_token_hash: hashToken(token),
                     session_expires: expires
@@ -139,13 +147,14 @@ function initSecurity(io, ctx) {
                 socket.data.auth = true;
                 socket.emit('auth_success', { charId, token, isNew: true });
                 socket.emit('admin_status', ADMIN_IDS.includes(charId));
+                if (typeof onAuthSuccess === 'function') onAuthSuccess(socket);
             } catch (e) {
                 console.error('❌ Ошибка регистрации:', e);
                 socket.emit('auth_error', 'Ошибка сервера при регистрации.');
             }
         });
 
-        // Логин
+        /* ---------- Логин ---------- */
         socket.on('intent:auth_login', async (data) => {
             if (!supabase) return socket.emit('auth_error', 'База данных недоступна.');
             data = data || {};
@@ -165,13 +174,11 @@ function initSecurity(io, ctx) {
                     return socket.emit('auth_error', 'Неверный логин или пароль.');
                 }
 
-                // миграция старых sha256 → scrypt
                 if (!String(user.password_hash).startsWith('scrypt$')) {
                     const newHash = hashPassword(password);
                     await supabase.from('accounts').update({ password_hash: newHash }).eq('id', user.id);
                 }
 
-                // новая сессия (перезаписывает старую → «одна сессия на аккаунт»)
                 const token = genToken();
                 const expires = new Date(Date.now() + SESSION_TTL_MS).toISOString();
                 await supabase.from('accounts').update({
@@ -179,13 +186,13 @@ function initSecurity(io, ctx) {
                     session_expires: expires
                 }).eq('id', user.id);
 
-                // кикаем все другие сокеты с этим charId
                 for (const s of io.sockets.sockets.values()) {
                     if (s.id === socket.id) continue;
                     if (s.data && s.data.charId === user.id) {
-                        s.emit('toast', '⚠️ Вход с другого устройства. Сессия закрыта.');
+                        s.data.charId = null;
+                        s.data.auth = false;
                         s.emit('force_logout');
-                        setTimeout(() => { try { s.disconnect(true); } catch (e) {} }, 500);
+                        setTimeout(() => { try { s.disconnect(true); } catch (e) {} }, 100);
                     }
                 }
 
@@ -193,19 +200,21 @@ function initSecurity(io, ctx) {
                 socket.data.auth = true;
                 socket.emit('auth_success', { charId: user.id, token, isNew: false });
                 socket.emit('admin_status', ADMIN_IDS.includes(user.id));
+                if (typeof onAuthSuccess === 'function') onAuthSuccess(socket);
             } catch (e) {
                 console.error('❌ Ошибка входа:', e);
                 socket.emit('auth_error', 'Ошибка сервера при входе.');
             }
         });
 
-        // Логаут — очищает сессию и в БД
+        /* ---------- Логаут ---------- */
         socket.on('intent:auth_logout', async () => {
             const charId = socket.data.charId;
             if (charId && supabase) {
                 try {
                     await supabase.from('accounts').update({
-                        session_token_hash: null, session_expires: null
+                        session_token_hash: null,
+                        session_expires: null
                     }).eq('id', charId);
                 } catch (e) {}
             }
@@ -221,3 +230,4 @@ module.exports.hashPassword = hashPassword;
 module.exports.verifyPassword = verifyPassword;
 module.exports.hashToken = hashToken;
 module.exports.genToken = genToken;
+module.exports.allowAuth = allowAuth;

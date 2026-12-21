@@ -19,7 +19,7 @@ const DUNGEONS = [
       abilities:{'Скелет-разведчик':'Быстрый, хрупкий.','Скелет-жрец':'Лечит союзников.','Зомби':'Медленный, живучий.','Гниющий паук':'Накладывает яд.','Пещерная жаба':'Защита от магии.'},
       bossNote:'Призывает крыс каждые 3 хода.'
     },
-    { id: 2, name: 'Забытые шахты', img:'dungeon_2.jpg', icon:'⛏️', reqLvl: 3, mult: 1.7, count: 12,
+    { id: 2, name: 'Забытые шахты', img:'dungeon_2.jpg', icon:'⛏️', reqLvl: 5, mult: 1.7, count: 12,
       bg:'img/arena.jpg',
       mobImages:{
         'Гоблин-вор':'img/mob_d2_goblin.png',
@@ -38,7 +38,7 @@ const DUNGEONS = [
       abilities:{'Гоблин-вор':'Крадёт серебро.','Каменный голем':'Высокая броня.','Паук-ядерник':'Накладывает яд.','Гнолл':'Слабый.','Теневой змей':'Уклоняется.'},
       bossNote:'Прячется за големами.'
     },
-    { id: 3, name: 'Логово разбойников', img:'dungeon_3.jpg', icon:'🏴‍☠️', reqLvl: 6, mult: 2.5, count: 14,
+    { id: 3, name: 'Логово разбойников', img:'dungeon_3.jpg', icon:'🏴‍☠️', reqLvl: 15, mult: 2.5, count: 14,
       bg:'img/arena.jpg',
       mobImages:{
         'Разбойник':'img/mob_d3_bandit.png',
@@ -57,7 +57,7 @@ const DUNGEONS = [
       abilities:{'Разбойник':'Обычный.','Наёмник':'Высокое HP.','Бандит-лучник':'Высокий урон.','Головорез':'Медленный, живучий.','Плут':'Крадёт зелья.'},
       bossNote:'Кровотечение.'
     },
-    { id: 4, name: 'Расколотый храм', img:'dungeon_4.jpg', icon:'🕍', reqLvl: 9, mult: 3.5, count: 16,
+    { id: 4, name: 'Расколотый храм', img:'dungeon_4.jpg', icon:'🕍', reqLvl: 18, mult: 3.5, count: 16,
       bg:'img/arena.jpg',
       mobImages:{
         'Тёмный жрец':'img/mob_d4_dark_priest.png',
@@ -79,7 +79,7 @@ const DUNGEONS = [
         {name:'Этап 2: Логово Тьмы', mult:4.0, boss:'Владыка Бездны', bicon:'👁️', bossImage:'img/boss_d4_abyss_lord.png', note:'Сама тьма.'}
       ]
     },
-    { id: 5, name: 'Огненные глубины', img:'dungeon_5.jpg', icon:'🌋', reqLvl: 12, mult: 4.0, count: 16,
+    { id: 5, name: 'Огненные глубины', img:'dungeon_5.jpg', icon:'🌋', reqLvl: 20, mult: 4.0, count: 16,
       bg:'img/arena.jpg',
       mobImages:{
         'Лавовый элементаль':'img/mob_d5_lava_elemental.png',
@@ -102,7 +102,7 @@ const DUNGEONS = [
         {name:'Этап 3: Гнев Небес', mult:5.0, boss:'Повелитель Грозы', bicon:'⚡', bossImage:'img/boss_d5_storm_lord.png', note:'Бьёт молниями.'}
       ]
     },
-    { id: 6, name: 'Руины цивилизации', img:'dungeon_6.jpg', icon:'🏛️', reqLvl: 15, mult: 4.5, count: 18,
+    { id: 6, name: 'Руины цивилизации', img:'dungeon_6.jpg', icon:'🏛️', reqLvl: 23, mult: 4.5, count: 18,
       bg:'img/arena.jpg',
       mobImages:{
         'Древний страж':'img/mob_d6_guardian.png',
@@ -125,7 +125,7 @@ const DUNGEONS = [
         {name:'Этап 3: Трон', mult:5.5, boss:'Первый Император', bicon:'👑', bossImage:'img/boss_d6_emperor.png', note:'Воскрешает стражей.'}
       ]
     },
-    { id: 7, name: 'Замок вампиров', img:'dungeon_7.jpg', icon:'🏰', reqLvl: 18, mult: 5.0, count: 20,
+    { id: 7, name: 'Замок вампиров', img:'dungeon_7.jpg', icon:'🏰', reqLvl: 26, mult: 5.0, count: 20,
       bg:'img/arena.jpg',
       mobImages:{
         'Вампир-слуга':'img/mob_d7_vampire_servant.png',
@@ -147,7 +147,7 @@ const DUNGEONS = [
         {name:'Этап 2: Бальный зал', mult:5.5, boss:'Граф Носферату', bicon:'🧛‍♂️', bossImage:'img/boss_d7_nosferatu.png', note:'Хилится каждый ход!', healBoss:true}
       ]
     },
-    { id: 8, name: 'Сердце Теней', img:'dungeon_8.jpg', icon:'💀', reqLvl: 21, mult: 5.5, count: 22,
+    { id: 8, name: 'Сердце Теней', img:'dungeon_8.jpg', icon:'💀', reqLvl: 30, mult: 5.5, count: 22,
       bg:'img/arena.jpg',
       mobImages:{
         'Теневой охотник':'img/mob_d8_shadow_hunter.png',

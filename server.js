@@ -33,6 +33,9 @@ const activeWorkshop = {};
 const auctionLots = {}; 
 const supportChats = {};
 
+const EXTRA_MOBS_BY_DUNGEON = { 4: 10, 5: 12, 6: 14, 7: 16, 8: 20 };
+const EXTRA_WAVES_BY_DUNGEON = { 4: 2, 5: 2, 6: 3, 7: 3, 8: 4 };
+
 function safeEmit(target, event, data) {
     try {
         let clean;
@@ -732,7 +735,6 @@ function hitEnemyBySkill(party, enemy, dmg, crit, attacker, p, sk, socket) {
     broadcastToParty(party, 'enemy_hit', { enemyId: String(enemy.id), newHp: enemy.hp, maxHp: enemy.maxHp, isDead: !!enemy.dead, attackerName: attacker.name, dmg, isCrit: crit, newCount: enemy.count || 1, skillName: sk.name });
 }
 
-/* ---------- Восстановление сессии после аутентификации ---------- */
 async function restoreSession(socket) {
     const charId = socket.data.charId;
     if (!charId) return;
@@ -789,7 +791,6 @@ async function restoreSession(socket) {
     }
 }
 
-/* ---------- Инициализация безопасности ДО обработчиков connection ---------- */
 initSecurity(io, { supabase, ADMIN_IDS, onAuthSuccess: restoreSession });
 
 io.on('connection', (socket) => {
@@ -1804,10 +1805,13 @@ function spawnWave(party) {
     if (party.status !== 'in_progress') return;
     const d = party.dungeonData;
     const diffMult = party.difficulty === 'gold' ? 4 : (party.difficulty === 'silver' ? 2 : 1);
-    const waveDef = d.waves[party.wave] || { count: 3, note: 'Финальная волна' };
+    const baseWave = d.waves && d.waves[party.wave];
+    const waveDef = baseWave || { count: 3, note: 'Дополнительная волна' };
+    const extraMobs = EXTRA_MOBS_BY_DUNGEON[d.id] || 0;
+    const totalMobCount = (waveDef.count || 3) + extraMobs;
 
     party.enemies = [];
-    for (let i = 0; i < waveDef.count; i++) {
+    for (let i = 0; i < totalMobCount; i++) {
         let mobTemplate = d.mobs[Math.floor(Math.random() * d.mobs.length)];
         let mobIcon = d.micons[Math.floor(Math.random() * d.micons.length)];
         let spec = { name: mobTemplate, icon: mobIcon };
@@ -1843,7 +1847,7 @@ function spawnWave(party) {
         else { seen[key] = merged.length; f.count = f.count || 1; merged.push(f); }
     }
     party.enemies = merged;
-    broadcastToParty(party, 'wave_spawned', { wave: party.wave + 1, enemies: party.enemies, note: waveDef.note });
+    broadcastToParty(party, 'wave_spawned', { wave: party.wave + 1, enemies: party.enemies, note: waveDef.note || '' });
 }
 
 function checkWaveCleared(party) {
@@ -1868,7 +1872,7 @@ function checkWaveCleared(party) {
                         const goldShare = Math.floor(lootData.gold / memCount), xpShare = Math.floor(lootData.xp / memCount);
                         p.silver = (p.silver || 0) + goldShare; p.totalGold = (p.totalGold || 0) + goldShare; p.xp = (p.xp || 0) + xpShare;
                         earnedGold += goldShare;
-               const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5) * (lvl >= 5 ? 3 : 1));         
+                        const XP_NEED = (lvl) => Math.floor(50 * Math.pow(lvl, 1.5) * (lvl >= 5 ? 3 : 1));
                         while (p.xp >= XP_NEED(p.lvl)) { p.xp -= XP_NEED(p.lvl); p.lvl++; p.points = (p.points || 0) + 3; }
                         for (let mat in lootData.materials) { const qty = Math.floor(lootData.materials[mat] / memCount); if (qty > 0) p.materials[mat] = (p.materials[mat] || 0) + qty; }
                         if (supabase) supabase.from('players').upsert({ char_id: m.id, data: p }).then();
@@ -1995,7 +1999,9 @@ function checkWaveCleared(party) {
         }
 
         party.wave++;
-        if (party.wave >= (d.waves ? d.waves.length : 0)) spawnBoss(party);
+        const extraWaves = EXTRA_WAVES_BY_DUNGEON[d.id] || 0;
+        const totalWaves = (d.waves ? d.waves.length : 0) + extraWaves;
+        if (party.wave >= totalWaves) spawnBoss(party);
         else setTimeout(() => spawnWave(party), 3000);
         if (supabase) supabase.from('active_parties').upsert({ id: party.id, data: party }).then();
     }

@@ -1,5 +1,4 @@
 // intents.js
-const crypto = require('crypto');
 const { createNewPlayer, publicState } = require('./playerState.js');
 const { calcStats, CLASSES, TUTORIAL_STEPS, QUEST_MOBS, QUEST_BOSSES, QUEST_CHAINS, genItem, GATHERING_DATA, CRAFTING_DATA, MATERIALS, getSetBonus } = require('./gameData.js');
 const { RARE_QUESTS } = require('./rareQuests.js');
@@ -141,44 +140,6 @@ function safeEmit(socket, event, data) {
 
 module.exports = function registerIntents(io, socket, ctx) {
   const { players, savePlayer, supabase, parties, battles, worldBoss } = ctx; 
-
-  function hashPassword(password) {
-      return crypto.createHash('sha256').update(password).digest('hex');
-  }
-
-  socket.on('intent:auth_register', async (data) => {
-    if (!supabase) return socket.emit('auth_error', 'База данных недоступна.');
-    const { username, password } = data;
-    if (!username || username.length < 3) return socket.emit('auth_error', 'Логин должен быть от 3 символов.');
-    if (!password || password.length < 4) return socket.emit('auth_error', 'Пароль должен быть от 4 символов.');
-    try {
-        const { data: existing } = await supabase.from('accounts').select('id').eq('username', username).single();
-        if (existing) return socket.emit('auth_error', 'Этот логин уже занят!');
-        const charId = 'ID_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
-        const passHash = hashPassword(password);
-        const { error } = await supabase.from('accounts').insert([{ id: charId, username: username, password_hash: passHash }]);
-        if (error) throw error;
-        socket.emit('auth_success', { charId: charId, isNew: true });
-    } catch (e) {
-        console.error('❌ Ошибка регистрации:', e);
-        socket.emit('auth_error', 'Ошибка сервера при регистрации.');
-    }
-  });
-
-  socket.on('intent:auth_login', async (data) => {
-    if (!supabase) return socket.emit('auth_error', 'База данных недоступна.');
-    const { username, password } = data;
-    try {
-        const { data: user, error } = await supabase.from('accounts').select('*').eq('username', username).single();
-        if (error || !user) return socket.emit('auth_error', 'Неверный логин или пароль.');
-        const passHash = hashPassword(password);
-        if (user.password_hash !== passHash) return socket.emit('auth_error', 'Неверный логин или пароль.');
-        socket.emit('auth_success', { charId: user.id, isNew: false });
-    } catch (e) {
-        console.error('❌ Ошибка входа:', e);
-        socket.emit('auth_error', 'Ошибка сервера при входе.');
-    }
-  });
 
   socket.on('intent:create_player', async (data) => {
   try {

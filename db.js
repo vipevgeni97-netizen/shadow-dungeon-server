@@ -1,4 +1,4 @@
-cat > /root/shadow-dungeon/db.js <<'EOF'
+
 const { Pool } = require('pg');
 
 const pool = new Pool({

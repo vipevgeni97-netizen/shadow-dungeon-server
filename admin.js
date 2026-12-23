@@ -33,7 +33,15 @@ module.exports = function registerAdminIntents(io, socket, ctx) {
         let target = Object.values(players).find(p => p && p.name === name);
         if (!target && supabase) {
             try {
-                const { data: row } = await supabase.from('players').select('*').filter('data->>name', 'eq', name).single();
+            let row = null;
+const { data: rows } = await supabase.from('players').select('char_id, data');
+if (Array.isArray(rows)) {
+    const found = rows.find(r => {
+        const d = (typeof r.data === 'string') ? JSON.parse(r.data) : (r.data || {});
+        return d.name === name;
+    });
+    if (found) row = { char_id: found.char_id, data: (typeof found.data === 'string') ? JSON.parse(found.data) : found.data };
+}    
                 if (row && row.data && row.data.charId) {
                     target = players[row.data.charId] || row.data;
                     if (!players[target.charId]) players[target.charId] = target;

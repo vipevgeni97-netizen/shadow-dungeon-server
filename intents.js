@@ -151,13 +151,15 @@ module.exports = function registerIntents(io, socket, ctx) {
     const newName = (data && data.name) ? data.name.trim() : 'Герой';
 
     if (supabase) {
-        const { data: existingPlayers, error } = await supabase
-            .from('players')
-            .select('char_id')
-            .eq('data->>name', newName);
-
-        if (existingPlayers && existingPlayers.length > 0) {
-            return socket.emit('error_msg', '❌ Это имя уже занято другим героем!');
+        const { data: allPlayers } = await supabase.from('players').select('char_id, data');
+        if (Array.isArray(allPlayers)) {
+            const taken = allPlayers.some(r => {
+                const d = (typeof r.data === 'string') ? JSON.parse(r.data) : (r.data || {});
+                return d.name === newName;
+            });
+            if (taken) {
+                return socket.emit('error_msg', '❌ Это имя уже занято другим героем!');
+            }
         }
     } else {
         const isNameTaken = Object.values(players).some(p => p.name === newName);
@@ -1295,11 +1297,21 @@ module.exports = function registerIntents(io, socket, ctx) {
       socket.emit('toast', '❌ Процесс отменен.');
   });
 
+  // ⚡ ИСПРАВЛЕНО: без .filter('data->>name') — выбираем всех и ищем в JS
   async function findPlayerByName(name) {
       let target = Object.values(players).find(p => p.name === name);
       if (!target && supabase) {
-          const { data } = await supabase.from('players').select('*').filter('data->>name', 'eq', name).single();
-          if (data && data.data) target = data.data;
+          const { data: rows } = await supabase.from('players').select('char_id, data');
+          if (Array.isArray(rows)) {
+              const found = rows.find(r => {
+                  const d = (typeof r.data === 'string') ? JSON.parse(r.data) : (r.data || {});
+                  return d.name === name;
+              });
+              if (found) {
+                  const d = (typeof found.data === 'string') ? JSON.parse(found.data) : (found.data || {});
+                  target = d;
+              }
+          }
       }
       return target;
   }

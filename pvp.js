@@ -139,22 +139,31 @@ module.exports = function initPvp(io, ctx) {
             title: pv.title || lg.title
         });
     }
+
+    // ⚡ ИСПРАВЛЕНО: без JSONB-стрелок и .not() — берём char_id + data и разбираем в JS
     async function loadLadderFromDB() {
         if (!supabase) return;
         try {
             const { data, error } = await supabase.from('players')
-                .select('char_id, name:data->>name, race:data->>race, cls:data->>cls, lvl:data->>lvl, pvp:data->pvp')
-                .not('data->pvp', 'is', null)
+                .select('char_id, data')
                 .limit(5000);
             if (error) { console.error('⚔️ PvP: не удалось загрузить рейтинг:', error.message); return; }
             (data || []).forEach(r => {
-                if (!r.pvp) return;
-                const pv = r.pvp, lg = leagueOf(pv.rating || CFG.START_RATING);
+                const d = (typeof r.data === 'string') ? JSON.parse(r.data) : (r.data || {});
+                const pv = d.pvp;
+                if (!pv) return;
+                const lg = leagueOf(pv.rating || CFG.START_RATING);
                 if (ladder.has(r.char_id)) return;
                 ladder.set(r.char_id, {
-                    id: r.char_id, name: r.name || '???', race: r.race, cls: r.cls, lvl: Number(r.lvl) || 1,
-                    rating: pv.rating || CFG.START_RATING, sGames: pv.sGames || 0, sWins: pv.sWins || 0, sLosses: pv.sLosses || 0,
-                    honor: pv.honor || 0, seasonId: pv.seasonId, league: lg.id, leagueIcon: lg.icon,
+                    id: r.char_id,
+                    name: d.name || '???',
+                    race: d.race,
+                    cls: d.cls,
+                    lvl: Number(d.lvl) || 1,
+                    rating: pv.rating || CFG.START_RATING,
+                    sGames: pv.sGames || 0, sWins: pv.sWins || 0, sLosses: pv.sLosses || 0,
+                    honor: pv.honor || 0, seasonId: pv.seasonId,
+                    league: lg.id, leagueIcon: lg.icon,
                     title: pv.title || lg.title
                 });
             });

@@ -132,4 +132,3 @@ function makeBuilder(table) {
 }
 
 module.exports = { from: (table) => makeBuilder(table), _pool: pool };
-EOF

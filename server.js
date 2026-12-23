@@ -1809,7 +1809,8 @@ io.on('connection', (socket) => {
             const party = parties[partyId];
             const me = party.members.find(m => m.id === socket.data.charId);
             if (!me) continue;
-            me.offline = true;
+            if (me.socketId && me.socketId !== socket.id) continue;
+me.offline = true;
 
             if (party.isBounty && party.bountyQuest) {
                 const q = party.bountyQuest;
